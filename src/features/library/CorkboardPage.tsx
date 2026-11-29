@@ -1,0 +1,400 @@
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { Check, ImagePlus, Plus, StickyNote } from 'lucide-react';
+import clsx from 'clsx';
+import { useWorkspace } from '@/features/workspace/WorkspaceContext';
+import { loadDocument, type DecryptedDocument } from '@/lib/db/repo';
+import { ModuleHeader } from '@/features/library/LibraryUI';
+
+type CardSize = 's' | 'm' | 'l';
+
+interface CardData {
+  doc: DecryptedDocument;
+  synopsis: string;
+  status: string;
+  tags: string[];
+}
+
+const SIZE_CLASS: Record<CardSize, string> = {
+  s: 'w-[150px]',
+  m: 'w-[200px]',
+  l: 'w-[268px]',
+};
+
+const SIZE_LABEL: Record<CardSize, string> = { s: '小', m: '中', l: '大' };
+
+const CLAMP: Record<CardSize, string> = {
+  s: 'line-clamp-2',
+  m: 'line-clamp-4',
+  l: 'line-clamp-6',
+};
+
+const BACKGROUNDS: { key: string; label: string; style: CSSProperties }[] = [
+  {
+    key: 'cork',
+    label: '软木',
+    style: {
+      backgroundColor: '#c8a06a',
+      backgroundImage:
+        'radial-gradient(rgba(110,72,34,0.20) 1px, transparent 1.3px), radial-gradient(rgba(255,240,210,0.18) 1px, transparent 1.3px), linear-gradient(135deg, #cfa874, #b78c58)',
+      backgroundSize: '7px 7px, 11px 11px, 100% 100%',
+    },
+  },
+  {
+    key: 'paper',
+    label: '纸面',
+    style: {
+      backgroundColor: '#f3efe6',
+      backgroundImage: 'radial-gradient(rgba(0,0,0,0.025) 1px, transparent 1px)',
+      backgroundSize: '9px 9px',
+    },
+  },
+  {
+    key: 'dark',
+    label: '深色',
+    style: {
+      backgroundColor: '#26231f',
+      backgroundImage: 'radial-gradient(rgba(255,255,255,0.035) 1px, transparent 1px)',
+      backgroundSize: '9px 9px',
+    },
+  },
+];
+
+function bySort(a: DecryptedDocument, b: DecryptedDocument): number {
+  return a.sortOrder - b.sortOrder || a.createdAt.localeCompare(b.createdAt);
+}
+
+export function CorkboardPage() {
+  const { project, docs, key, addDoc, moveDoc, selectDoc, ensureDocsTitles } = useWorkspace();
+  const projectId = project?.id ?? '';
+
+  const [containerId, setContainerId] = useState<string>('root');
+  const [cards, setCards] = useState<CardData[]>([]);
+  const [selected, setSelected] = useState<string | null>(null);
+  const [dragId, setDragId] = useState<string | null>(null);
+  const [overId, setOverId] = useState<string | null>(null);
+  const [size, setSize] = useState<CardSize>('m');
+  const [background, setBackground] = useState('cork');
+  const [bgImage, setBgImage] = useState<string | null>(null);
+  const fileRef = useRef<HTMLInputElement | null>(null);
+
+  // 每个作品单独记住卡片尺寸与背景
+  useEffect(() => {
+    if (!projectId) return;
+    const savedSize = localStorage.getItem(`wen.cork.size.${projectId}`);
+    if (savedSize === 's' || savedSize === 'm' || savedSize === 'l') setSize(savedSize);
+    const savedBg = localStorage.getItem(`wen.cork.bg.${projectId}`);
+    if (savedBg) setBackground(savedBg);
+    const savedImage = localStorage.getItem(`wen.cork.image.${projectId}`);
+    setBgImage(savedImage || null);
+    setContainerId('root');
+    setSelected(null);
+  }, [projectId]);
+
+  useEffect(() => {
+    if (!projectId) return;
+    localStorage.setItem(`wen.cork.size.${projectId}`, size);
+    localStorage.setItem(`wen.cork.bg.${projectId}`, background);
+  }, [projectId, size, background]);
+
+  const containers = useMemo(() => {
+    const parts = docs.filter((doc) => doc.type === 'part').sort(bySort);
+    const chapters = docs.filter((doc) => doc.type === 'chapter').sort(bySort);
+    return [
+      { id: 'root', label: '全部（顶层）' },
+      ...parts.map((part) => ({ id: part.id, label: `卷 · ${part.title}` })),
+      ...chapters.map((chapter) => ({ id: chapter.id, label: `章 · ${chapter.title}` })),
+    ];
+  }, [docs]);
+
+  const children = useMemo(() => {
+    const parentId = containerId === 'root' ? null : containerId;
+    return docs.filter((doc) => doc.parentId === parentId).sort(bySort);
+  }, [docs, containerId]);
+
+  useEffect(() => {
+    let active = true;
+    if (!key || !children.length) {
+      setCards([]);
+      return;
+    }
+    void ensureDocsTitles(children.map((doc) => doc.id));
+    (async () => {
+      const next: CardData[] = [];
+      for (const doc of children) {
+        const loaded = await loadDocument(key, doc.id);
+        const meta = loaded?.meta ?? {};
+        next.push({
+          doc,
+          synopsis: meta.synopsis ?? '',
+          status: meta.status ?? '',
+          tags: meta.tags ?? [],
+        });
+      }
+      if (active) setCards(next);
+    })();
+    return () => {
+      active = false;
+    };
+  }, [key, children, ensureDocsTitles]);
+
+  const containerType = containerId === 'root' ? null : docs.find((doc) => doc.id === containerId)?.type ?? null;
+  const newType = containerType === 'chapter' ? 'scene' : 'chapter';
+  const bgStyle = useMemo<CSSProperties>(() => {
+    if (background === 'image' && bgImage) {
+      return {
+        backgroundColor: '#2a2723',
+        backgroundImage: `url(${bgImage})`,
+        backgroundSize: 'cover',
+        backgroundPosition: 'center',
+      };
+    }
+    return BACKGROUNDS.find((item) => item.key === background)?.style ?? BACKGROUNDS[0].style;
+  }, [background, bgImage]);
+
+  async function dropOn(target: DecryptedDocument | null) {
+    const id = dragId;
+    setDragId(null);
+    setOverId(null);
+    if (!id) return;
+    const dragged = docs.find((doc) => doc.id === id);
+    if (!dragged) return;
+    if (!target) {
+      // 拖到空白处：排到当前容器末尾
+      await moveDoc(id, containerId === 'root' ? null : containerId, null);
+      return;
+    }
+    if (id === target.id) return;
+    if (dragged.type === 'scene') {
+      if (target.type === 'chapter') return moveDoc(id, target.id, null);
+      if (target.type === 'scene') return moveDoc(id, target.parentId, target.id);
+    } else if (dragged.type === 'chapter') {
+      if (target.type === 'part') return moveDoc(id, target.id, null);
+      if (target.type === 'chapter' && target.parentId === dragged.parentId) {
+        return moveDoc(id, target.parentId, target.id);
+      }
+    }
+  }
+
+  function pickImage(file: File) {
+    if (file.size > 1.6 * 1024 * 1024) {
+      window.alert('背景图请小于 1.6MB，避免占满本机存储。');
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      const url = typeof reader.result === 'string' ? reader.result : null;
+      if (!url) return;
+      setBgImage(url);
+      setBackground('image');
+      try {
+        localStorage.setItem(`wen.cork.image.${projectId}`, url);
+      } catch {
+        // 图片过大无法缓存时，本次仍然可用
+      }
+    };
+    reader.readAsDataURL(file);
+  }
+
+  return (
+    <div className="flex min-h-0 flex-1 flex-col bg-canvas">
+      <ModuleHeader
+        title="软木板"
+        subtitle={project ? `${project.title} · 当前文件夹里的卡片` : undefined}
+        actions={
+          <>
+            <select
+              className="h-8 max-w-[220px] rounded-md border border-line bg-surface px-2 text-[12px] text-ink outline-none"
+              value={containerId}
+              onChange={(event) => {
+                setContainerId(event.target.value);
+                setSelected(null);
+              }}
+            >
+              {containers.map((item) => (
+                <option key={item.id} value={item.id}>
+                  {item.label}
+                </option>
+              ))}
+            </select>
+            <div className="flex overflow-hidden rounded-md border border-line">
+              {(['s', 'm', 'l'] as CardSize[]).map((value) => (
+                <button
+                  key={value}
+                  type="button"
+                  className={clsx(
+                    'flex h-7 w-7 items-center justify-center text-[11px]',
+                    size === value ? 'bg-ink text-white' : 'text-muted',
+                  )}
+                  onClick={() => setSize(value)}
+                  title={`卡片${SIZE_LABEL[value]}`}
+                >
+                  {SIZE_LABEL[value]}
+                </button>
+              ))}
+            </div>
+            <div className="flex overflow-hidden rounded-md border border-line">
+              {BACKGROUNDS.map((item) => (
+                <button
+                  key={item.key}
+                  type="button"
+                  title={item.label}
+                  className={clsx('h-7 w-7 border-r border-line last:border-r-0', background === item.key && 'ring-2 ring-inset ring-brand')}
+                  style={item.style}
+                  onClick={() => setBackground(item.key)}
+                />
+              ))}
+              <button
+                type="button"
+                title="自定义背景图"
+                className={clsx(
+                  'flex h-7 w-7 items-center justify-center',
+                  background === 'image' ? 'bg-ink text-white' : 'text-muted',
+                )}
+                onClick={() => fileRef.current?.click()}
+              >
+                <ImagePlus size={13} />
+              </button>
+            </div>
+            <input
+              ref={fileRef}
+              type="file"
+              accept="image/*"
+              className="hidden"
+              onChange={(event) => {
+                const file = event.target.files?.[0];
+                if (file) pickImage(file);
+                event.target.value = '';
+              }}
+            />
+            <button className="btn" onClick={() => void addDoc(containerId === 'root' ? null : containerId, newType)}>
+              <Plus size={14} /> 新建{newType === 'scene' ? '场景' : '章节'}
+            </button>
+          </>
+        }
+      />
+
+      <div
+        className="min-h-0 flex-1 overflow-y-auto"
+        style={bgStyle}
+        onClick={() => setSelected(null)}
+        onDragOver={(event) => event.preventDefault()}
+        onDrop={(event) => {
+          event.preventDefault();
+          void dropOn(null);
+        }}
+      >
+        <div className="mx-auto max-w-[1180px] px-5 py-6">
+          {cards.length === 0 ? (
+            <div className="flex min-h-[240px] flex-col items-center justify-center rounded-xl border border-dashed border-white/40 bg-black/5 text-center backdrop-blur-sm">
+              <StickyNote size={26} className="text-white/70" />
+              <p className="mt-3 text-[13px] text-white/90">这个文件夹还没有卡片</p>
+              <p className="mt-1 text-[11px] text-white/60">新建{newType === 'scene' ? '场景' : '章节'}，或切换到其他文件夹</p>
+            </div>
+          ) : (
+            <div className="flex flex-wrap items-start gap-4">
+              {cards.map((card, index) => {
+                const isSelected = selected === card.doc.id;
+                const isOver = overId === card.doc.id && dragId && dragId !== card.doc.id;
+                return (
+                  <div
+                    key={card.doc.id}
+                    draggable
+                    onDragStart={(event) => {
+                      setDragId(card.doc.id);
+                      event.dataTransfer.setData('text/plain', card.doc.id);
+                      event.dataTransfer.effectAllowed = 'move';
+                    }}
+                    onDragEnd={() => {
+                      setDragId(null);
+                      setOverId(null);
+                    }}
+                    onDragOver={(event) => {
+                      event.preventDefault();
+                      event.stopPropagation();
+                      setOverId(card.doc.id);
+                    }}
+                    onDragLeave={() => setOverId((prev) => (prev === card.doc.id ? null : prev))}
+                    onDrop={(event) => {
+                      event.preventDefault();
+                      event.stopPropagation();
+                      void dropOn(card.doc);
+                    }}
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      setSelected(card.doc.id);
+                    }}
+                    onDoubleClick={() => selectDoc(card.doc.id)}
+                    className={clsx(
+                      'group relative cursor-pointer select-none rounded-sm border bg-[#fffdf8] px-3 pb-2.5 pt-5 shadow-[0_2px_6px_rgba(60,40,15,0.28)] transition-all',
+                      SIZE_CLASS[size],
+                      isSelected ? 'border-brand ring-2 ring-brand/30' : 'border-black/10 hover:-translate-y-0.5',
+                      isOver && 'ring-2 ring-[#3f7d5c] ring-offset-1',
+                      dragId === card.doc.id && 'opacity-50',
+                    )}
+                  >
+                    <span className="absolute left-1/2 top-1.5 h-2.5 w-2.5 -translate-x-1/2 rounded-full bg-[#b94b3d] shadow-[inset_0_-1px_2px_rgba(0,0,0,0.35),0_1px_1px_rgba(0,0,0,0.25)]" />
+                    <div className="flex items-center gap-1.5 text-[10px] text-[#a49a89]">
+                      <span className="font-mono">#{index + 1}</span>
+                      <span className="truncate">{card.doc.type === 'scene' ? '场景' : card.doc.type === 'part' ? '卷' : '章节'}</span>
+                      <span className="ml-auto shrink-0">{card.doc.wordCount.toLocaleString('zh-CN')} 字</span>
+                    </div>
+                    <div className="mt-1 line-clamp-2 font-serif text-[13px] leading-5 text-[#33302b]">{card.doc.title || '未命名'}</div>
+                    <p className={clsx('mt-1.5 text-[11px] leading-[1.55] text-[#7b7468]', CLAMP[size])}>
+                      {card.synopsis || '（暂无摘要）'}
+                    </p>
+                    {(card.status || card.tags.length > 0) && (
+                      <div className="mt-1.5 flex flex-wrap gap-1">
+                        {card.status && (
+                          <span className="rounded-sm bg-[#efe9dc] px-1.5 py-0.5 text-[9px] text-[#7a6c52]">{card.status}</span>
+                        )}
+                        {card.tags.slice(0, 3).map((tag) => (
+                          <span key={tag} className="rounded-sm bg-[#e6ecf3] px-1.5 py-0.5 text-[9px] text-[#5d6f80]">
+                            {tag}
+                          </span>
+                        ))}
+                      </div>
+                    )}
+                    {isSelected && (
+                      <button
+                        type="button"
+                        className="absolute right-1.5 top-1.5 rounded bg-black/5 p-1 text-[#7b7468] opacity-0 transition-opacity group-hover:opacity-100 focus:opacity-100"
+                        title="打开编辑器"
+                        onClick={(event) => {
+                          event.stopPropagation();
+                          selectDoc(card.doc.id);
+                        }}
+                      >
+                        <Check size={11} />
+                      </button>
+                    )}
+                  </div>
+                );
+              })}
+
+              <div
+                onDragOver={(event) => {
+                  event.preventDefault();
+                  event.stopPropagation();
+                  setOverId('__end__');
+                }}
+                onDragLeave={() => setOverId((prev) => (prev === '__end__' ? null : prev))}
+                onDrop={(event) => {
+                  event.preventDefault();
+                  event.stopPropagation();
+                  void dropOn(null);
+                }}
+                className={clsx(
+                  'flex min-h-[96px] items-center justify-center rounded-sm border border-dashed border-white/45 text-[11px] text-white/70',
+                  SIZE_CLASS[size],
+                  overId === '__end__' && 'bg-white/15',
+                )}
+              >
+                拖到这里排到最后
+              </div>
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}

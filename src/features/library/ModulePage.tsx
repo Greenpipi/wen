@@ -1,5 +1,6 @@
 import { TodayPage } from '@/features/library/TodayPage';
 import { ReadingPage } from '@/features/library/ReadingPage';
+import { CorkboardPage } from '@/features/library/CorkboardPage';
 import { CharactersPage } from '@/features/library/CharactersPage';
 import { LocationsPage } from '@/features/library/LocationsPage';
 import { ForeshadowsPage } from '@/features/library/ForeshadowsPage';
@@ -18,6 +19,8 @@ export function ModulePage({ section }: { section: string }) {
       return <TodayPage />;
     case 'reading':
       return <ReadingPage />;
+    case 'corkboard':
+      return <CorkboardPage />;
     case 'characters':
       return <CharactersPage />;
     case 'locations':

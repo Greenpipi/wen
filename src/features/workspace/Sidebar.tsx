@@ -21,6 +21,7 @@ import {
   Plus,
   Search,
   ShieldCheck,
+  StickyNote,
   Sun,
   Trash2,
   Users,
@@ -47,6 +48,7 @@ const NAV_GROUPS = [
     items: [
       { icon: Sun, label: '今日', key: 'today' },
       { icon: Eye, label: '阅读', key: 'reading' },
+      { icon: StickyNote, label: '软木板', key: 'corkboard' },
       { icon: Search, label: '搜索', key: 'search' },
       { icon: Lightbulb, label: '灵感', key: 'inspirations' },
     ],
