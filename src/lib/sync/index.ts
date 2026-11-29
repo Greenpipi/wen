@@ -2,14 +2,21 @@ import {
   db,
   type LocalAnnotation,
   type LocalBoard,
+  type LocalBoardVersion,
   type LocalCharacter,
+  type LocalCharacterAlias,
   type LocalDocument,
+  type LocalDocumentVersion,
   type LocalForeshadow,
   type LocalInspiration,
+  type LocalInspirationUsage,
   type LocalLocation,
   type LocalProject,
+  type LocalProjectLink,
+  type LocalRelationship,
   type LocalWritingLog,
   type LocalWritingPlan,
+  type LocalWritingPlanItem,
 } from '@/lib/db';
 import { getSupabase } from '@/lib/supabase/client';
 
@@ -166,6 +173,109 @@ function logPayload(row: LocalWritingLog) {
   return { ...rest, user_id: owner_id, source: 'editor' };
 }
 
+function relationshipPayload(row: LocalRelationship) {
+  return {
+    id: row.id,
+    project_id: row.project_id,
+    owner_id: row.owner_id,
+    from_character_id: row.from_character_id,
+    to_character_id: row.to_character_id,
+    label_ct: row.label_ct,
+    category_ct: row.category_ct,
+    notes_ct: row.notes_ct,
+    metrics_ct: row.metrics_ct,
+    is_directed: row.is_directed === 1,
+    created_at: row.created_at,
+    updated_at: row.updated_at,
+    deleted_at: row.deleted_at,
+  };
+}
+
+function aliasPayload(row: LocalCharacterAlias) {
+  return {
+    id: row.id,
+    project_id: row.project_id,
+    owner_id: row.owner_id,
+    character_id: row.character_id,
+    alias_ct: row.alias_ct,
+    kind_ct: row.kind_ct,
+    is_primary: row.is_primary === 1,
+    created_at: row.created_at,
+    updated_at: row.updated_at,
+  };
+}
+
+function planItemPayload(row: LocalWritingPlanItem) {
+  return {
+    id: row.id,
+    plan_id: row.plan_id,
+    project_id: row.project_id,
+    owner_id: row.owner_id,
+    document_id: row.document_id,
+    title_ct: row.title_ct,
+    target_words: row.target_words,
+    due_date: row.due_date,
+    status: row.status,
+    sort_order: row.sort_order,
+    created_at: row.created_at,
+    updated_at: row.updated_at,
+  };
+}
+
+function projectLinkPayload(row: LocalProjectLink) {
+  return {
+    id: row.id,
+    project_id: row.project_id,
+    target_project_id: row.target_project_id,
+    owner_id: row.owner_id,
+    link_type: row.link_type,
+    target_document_id: row.target_document_id,
+    story_time_ct: row.story_time_ct,
+    note_ct: row.note_ct,
+    created_at: row.created_at,
+    updated_at: row.updated_at,
+  };
+}
+
+function documentVersionPayload(row: LocalDocumentVersion) {
+  return {
+    id: row.id,
+    document_id: row.document_id,
+    project_id: row.project_id,
+    owner_id: row.owner_id,
+    title_ct: row.title_ct,
+    content_ct: row.content_ct,
+    meta_ct: row.meta_ct,
+    word_count: row.word_count,
+    label_ct: row.label_ct,
+    created_at: row.created_at,
+  };
+}
+
+function boardVersionPayload(row: LocalBoardVersion) {
+  return {
+    id: row.id,
+    board_id: row.board_id,
+    project_id: row.project_id,
+    owner_id: row.owner_id,
+    label_ct: row.label_ct,
+    scene_ct: row.scene_ct,
+    created_at: row.created_at,
+  };
+}
+
+function usagePayload(row: LocalInspirationUsage) {
+  return {
+    id: row.id,
+    inspiration_id: row.inspiration_id,
+    user_id: row.user_id,
+    project_id: row.project_id,
+    document_id: row.document_id,
+    used_at: row.used_at,
+    note_ct: row.note_ct,
+  };
+}
+
 interface SyncRow {
   id: string;
   updated_at: string;
@@ -236,7 +346,7 @@ export async function pullProjectDocuments(ownerId: string, projectId: string): 
   return changed;
 }
 
-/** 拉取作品级的资料库（人物/地点/注释/伏笔/画板/计划）与用户级灵感。 */
+/** 拉取作品级的资料库（人物/地点/注释/伏笔/画板/计划/关系/别名/计划项/版本）与用户级数据。 */
 export async function pullProjectLibrary(ownerId: string, projectId: string): Promise<number> {
   const supabase = getSupabase();
   if (!supabase) return 0;
@@ -249,6 +359,11 @@ export async function pullProjectLibrary(ownerId: string, projectId: string): Pr
     { local: 'foreshadows', remote: 'foreshadows' },
     { local: 'boards', remote: 'boards' },
     { local: 'writingPlans', remote: 'writing_plans' },
+    { local: 'relationships', remote: 'relationships' },
+    { local: 'characterAliases', remote: 'character_aliases' },
+    { local: 'writingPlanItems', remote: 'writing_plan_items' },
+    { local: 'documentVersions', remote: 'document_versions' },
+    { local: 'boardVersions', remote: 'board_versions' },
   ];
 
   for (const entry of scoped) {
@@ -259,6 +374,12 @@ export async function pullProjectLibrary(ownerId: string, projectId: string): Pr
       .eq('owner_id', ownerId);
     if (error || !data) continue;
     changed += await mergeTable(entry.local, data);
+  }
+
+  // 番外关联：既能是主文，也能是番外，按 owner 全量拉取
+  const { data: links } = await supabase.from('project_links').select('*').eq('owner_id', ownerId);
+  if (links) {
+    changed += await mergeTable('projectLinks', links);
   }
 
   const { data: logs } = await supabase.from('writing_logs').select('*').eq('project_id', projectId);
@@ -272,6 +393,11 @@ export async function pullProjectLibrary(ownerId: string, projectId: string): Pr
   const { data: ideas } = await supabase.from('inspirations').select('*').eq('user_id', ownerId);
   if (ideas) {
     changed += await mergeTable('inspirations', ideas);
+  }
+
+  const { data: usages } = await supabase.from('inspiration_usages').select('*').eq('user_id', ownerId);
+  if (usages) {
+    changed += await mergeTable('inspirationUsages', usages);
   }
 
   return changed;
@@ -367,6 +493,84 @@ export async function pushDirty(ownerId: string): Promise<number> {
     await pushRows('writing_logs', logs, logPayload);
     await db.writingLogs.bulkPut(logs.map((row) => ({ ...row, dirty: 0 })));
     pushed += logs.length;
+  }
+
+  // 以下新表需要先执行 0002 迁移；迁移前推送失败时跳过，不阻塞其余同步。
+  const aliases = (await db.characterAliases.where('owner_id').equals(ownerId).toArray()).filter((row) => row.dirty === 1);
+  if (aliases.length) {
+    try {
+      await pushRows('character_aliases', aliases, aliasPayload);
+      await db.characterAliases.bulkPut(aliases.map((row) => ({ ...row, dirty: 0 })));
+      pushed += aliases.length;
+    } catch {
+      /* 等待迁移 */
+    }
+  }
+
+  const relationships = (await db.relationships.where('owner_id').equals(ownerId).toArray()).filter((row) => row.dirty === 1);
+  if (relationships.length) {
+    try {
+      await pushRows('relationships', relationships, relationshipPayload);
+      await db.relationships.bulkPut(relationships.map((row) => ({ ...row, dirty: 0 })));
+      pushed += relationships.length;
+    } catch {
+      /* 等待迁移 */
+    }
+  }
+
+  const planItems = (await db.writingPlanItems.where('owner_id').equals(ownerId).toArray()).filter((row) => row.dirty === 1);
+  if (planItems.length) {
+    try {
+      await pushRows('writing_plan_items', planItems, planItemPayload);
+      await db.writingPlanItems.bulkPut(planItems.map((row) => ({ ...row, dirty: 0 })));
+      pushed += planItems.length;
+    } catch {
+      /* 等待迁移 */
+    }
+  }
+
+  const projectLinks = (await db.projectLinks.where('owner_id').equals(ownerId).toArray()).filter((row) => row.dirty === 1);
+  if (projectLinks.length) {
+    try {
+      await pushRows('project_links', projectLinks, projectLinkPayload);
+      await db.projectLinks.bulkPut(projectLinks.map((row) => ({ ...row, dirty: 0 })));
+      pushed += projectLinks.length;
+    } catch {
+      /* 等待迁移 */
+    }
+  }
+
+  const documentVersions = (await db.documentVersions.where('owner_id').equals(ownerId).toArray()).filter((row) => row.dirty === 1);
+  if (documentVersions.length) {
+    try {
+      await pushRows('document_versions', documentVersions, documentVersionPayload);
+      await db.documentVersions.bulkPut(documentVersions.map((row) => ({ ...row, dirty: 0 })));
+      pushed += documentVersions.length;
+    } catch {
+      /* 等待迁移 */
+    }
+  }
+
+  const boardVersions = (await db.boardVersions.where('owner_id').equals(ownerId).toArray()).filter((row) => row.dirty === 1);
+  if (boardVersions.length) {
+    try {
+      await pushRows('board_versions', boardVersions, boardVersionPayload);
+      await db.boardVersions.bulkPut(boardVersions.map((row) => ({ ...row, dirty: 0 })));
+      pushed += boardVersions.length;
+    } catch {
+      /* 等待迁移 */
+    }
+  }
+
+  const usages = (await db.inspirationUsages.where('user_id').equals(ownerId).toArray()).filter((row) => row.dirty === 1);
+  if (usages.length) {
+    try {
+      await pushRows('inspiration_usages', usages, usagePayload);
+      await db.inspirationUsages.bulkPut(usages.map((row) => ({ ...row, dirty: 0 })));
+      pushed += usages.length;
+    } catch {
+      /* 等待迁移 */
+    }
   }
 
   return pushed;

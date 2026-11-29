@@ -246,6 +246,7 @@ export interface LocalProjectLink {
   story_time_ct: string | null;
   note_ct: string | null;
   created_at: string;
+  updated_at: string;
   dirty: 0 | 1;
 }
 
@@ -321,6 +322,14 @@ class WenDatabase extends Dexie {
       writingPlanItems: 'id, plan_id, project_id, status, sort_order',
       projectLinks: 'id, project_id, target_project_id',
       boardVersions: 'id, board_id, project_id, created_at',
+    });
+    this.version(5).stores({
+      characterAliases: 'id, project_id, owner_id, character_id, updated_at, deleted_at',
+      writingPlanItems: 'id, plan_id, project_id, owner_id, status, sort_order',
+      projectLinks: 'id, project_id, target_project_id, owner_id',
+      relationships: 'id, project_id, owner_id, from_character_id, to_character_id, updated_at, deleted_at',
+      documentVersions: 'id, document_id, project_id, owner_id, created_at',
+      boardVersions: 'id, board_id, project_id, owner_id, created_at',
     });
   }
 }

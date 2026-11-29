@@ -291,6 +291,7 @@ export async function createProjectLink(
   },
 ): Promise<DecryptedProjectLink> {
   const id = uuid();
+  const now = nowIso();
   const row: LocalProjectLink = {
     id,
     project_id: input.projectId,
@@ -300,7 +301,8 @@ export async function createProjectLink(
     target_document_id: input.targetDocumentId ?? null,
     story_time_ct: input.storyTime ? await encryptText(key, input.storyTime, `project_links:${id}:time`) : null,
     note_ct: input.note ? await encryptText(key, input.note, `project_links:${id}:note`) : null,
-    created_at: nowIso(),
+    created_at: now,
+    updated_at: now,
     dirty: 1,
   };
   await db.projectLinks.put(row);
