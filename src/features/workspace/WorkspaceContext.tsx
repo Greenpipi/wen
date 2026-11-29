@@ -221,26 +221,39 @@ export function WorkspaceProvider({
           });
         }
 
-        if (hasCloud) {
-          setSaveState('syncing');
-          await pullProjects(ownerId);
-          await pullProjectDocuments(ownerId, projectId);
-          await pullProjectLibrary(ownerId, projectId);
-          // 打开作品时把上次离线/未完成的修改补推一次
-          await pushDirty(ownerId);
-        }
+        // 先渲染本地目录，云端同步放到后台，避免每次打开都被网络卡住
+        const loadLocal = async (afterSync: boolean) => {
+          const [allProjects, projectRows] = await Promise.all([
+            listProjects(mk!, ownerId),
+            listDocumentRows(projectId),
+          ]);
+          if (!active) return;
+          setProjects(allProjects);
+          setProject(allProjects.find((item) => item.id === projectId) ?? null);
+          hydrateTitles(projectRows);
+          localStorage.setItem('wen.last-project', projectId);
+          setLoading(false);
+          if (!afterSync) setSaveState(hasCloud ? 'synced' : 'local');
+        };
 
-        const [allProjects, projectRows] = await Promise.all([
-          listProjects(mk!, ownerId),
-          listDocumentRows(projectId),
-        ]);
-        if (!active) return;
-        setProjects(allProjects);
-        setProject(allProjects.find((item) => item.id === projectId) ?? null);
-        hydrateTitles(projectRows);
-        localStorage.setItem('wen.last-project', projectId);
-        setSaveState(hasCloud ? 'synced' : 'local');
-        setLoading(false);
+        await loadLocal(false);
+
+        if (hasCloud) {
+          void (async () => {
+            try {
+              await pullProjects(ownerId);
+              await pullProjectDocuments(ownerId, projectId);
+              await pullProjectLibrary(ownerId, projectId);
+              // 打开作品时把上次离线/未完成的修改补推一次
+              await pushDirty(ownerId);
+              if (!active) return;
+              await loadLocal(true);
+            } catch {
+              // 离线或网络异常时保持本地数据，不打断写作
+              if (active) setSaveState('saved');
+            }
+          })();
+        }
       } catch {
         if (active) {
           setLoading(false);

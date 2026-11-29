@@ -81,7 +81,22 @@ export async function listProjects(mk: Uint8Array, ownerId: string): Promise<Dec
   const rows = await db.projects.where('owner_id').equals(ownerId).toArray();
   const alive = rows.filter((row) => !row.deleted_at);
   const projects = await Promise.all(
-    alive.map(async (row) => decryptProject(await projectKey(mk, row.id), row)),
+    alive.map(async (row) => {
+      try {
+        return await decryptProject(await projectKey(mk, row.id), row);
+      } catch {
+        // 单个作品密钥异常时不影响其它作品显示
+        return {
+          id: row.id,
+          kind: row.kind,
+          parentProjectId: row.parent_project_id,
+          title: '未命名作品',
+          subtitle: '',
+          createdAt: row.created_at,
+          updatedAt: row.updated_at,
+        } satisfies DecryptedProject;
+      }
+    }),
   );
   return projects.sort((a, b) => a.createdAt.localeCompare(b.createdAt));
 }
@@ -226,7 +241,13 @@ export async function decryptDocumentTitles(key: CryptoKey, ids: string[]): Prom
     ids.map(async (id) => {
       const row = await db.documents.get(id);
       if (!row || row.deleted_at) return;
-      result.set(id, (await decryptText(key, row.title_ct, titleAad(row.id))) || '未命名');
+      let title = '未命名';
+      try {
+        title = (await decryptText(key, row.title_ct, titleAad(row.id))) || '未命名';
+      } catch {
+        title = '未命名';
+      }
+      result.set(id, title);
     }),
   );
   return result;

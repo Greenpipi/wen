@@ -38,18 +38,38 @@ interface SidebarProps {
   onClose: () => void;
 }
 
-const NAV_ITEMS = [
-  { icon: Sun, label: '今日', key: 'today' },
-  { icon: Search, label: '搜索', key: 'search' },
-  { icon: Users, label: '人物', key: 'characters' },
-  { icon: MapPin, label: '地点', key: 'locations' },
-  { icon: Anchor, label: '伏笔', key: 'foreshadows' },
-  { icon: Wrench, label: '补丁', key: 'patches' },
-  { icon: Lightbulb, label: '灵感', key: 'inspirations' },
-  { icon: PenTool, label: '画板', key: 'boards' },
-  { icon: BookOpen, label: '番外', key: 'extras' },
-  { icon: ListChecks, label: '体检', key: 'checks' },
-  { icon: Download, label: '导入导出', key: 'io' },
+const NAV_GROUPS = [
+  {
+    label: '写作',
+    items: [
+      { icon: Sun, label: '今日', key: 'today' },
+      { icon: Search, label: '搜索', key: 'search' },
+      { icon: Lightbulb, label: '灵感', key: 'inspirations' },
+    ],
+  },
+  {
+    label: '设定',
+    items: [
+      { icon: Users, label: '人物', key: 'characters' },
+      { icon: MapPin, label: '地点', key: 'locations' },
+      { icon: Anchor, label: '伏笔', key: 'foreshadows' },
+    ],
+  },
+  {
+    label: '修订',
+    items: [
+      { icon: Wrench, label: '补丁', key: 'patches' },
+      { icon: ListChecks, label: '体检', key: 'checks' },
+    ],
+  },
+  {
+    label: '工具',
+    items: [
+      { icon: PenTool, label: '画板', key: 'boards' },
+      { icon: BookOpen, label: '番外', key: 'extras' },
+      { icon: Download, label: '导入导出', key: 'io' },
+    ],
+  },
 ] as const;
 
 function typeIcon(type: DecryptedDocument['type']) {
@@ -313,7 +333,12 @@ export function Sidebar({ mobileOpen, onClose }: SidebarProps) {
                         if (event.key === 'Escape') setNewProject(false);
                       }}
                     />
-                    <button className="btn h-7 px-2 text-[11px]" onClick={() => void createNewProject()}>
+                    <button
+                      type="button"
+                      className="btn h-7 px-2 text-[11px] disabled:opacity-40"
+                      disabled={!projectTitle.trim()}
+                      onClick={() => void createNewProject()}
+                    >
                       建
                     </button>
                   </div>
@@ -372,21 +397,28 @@ export function Sidebar({ mobileOpen, onClose }: SidebarProps) {
         </nav>
 
         <div className="mt-2 min-h-0 flex-1 overflow-y-auto px-2">
-          <div className="px-2 pb-1 text-[10px] font-medium uppercase tracking-wider text-faint">资料与创作</div>
-          {NAV_ITEMS.map(({ icon: Icon, label, key }) => (
-            <button
-              key={key}
-              type="button"
-              className="binder-row text-muted"
-              data-active={section === key}
-              onClick={() => {
-                if (project) navigate(`/p/${project.id}/x/${key}`);
-              }}
-            >
-              <span className="w-4" />
-              <Icon size={14} className="shrink-0 text-[#8a8378]" />
-              <span className="flex-1">{label}</span>
-            </button>
+          {NAV_GROUPS.map((group) => (
+            <div key={group.label} className="pb-1">
+              <div className="px-2 pb-1 pt-2 text-[10px] font-medium uppercase tracking-wider text-faint">{group.label}</div>
+              {group.items.map(({ icon: Icon, label, key }) => (
+                <button
+                  key={key}
+                  type="button"
+                  className="binder-row text-muted"
+                  data-active={section === key}
+                  onClick={() => {
+                    if (project) {
+                      navigate(`/p/${project.id}/x/${key}`);
+                      onClose();
+                    }
+                  }}
+                >
+                  <span className="w-4" />
+                  <Icon size={14} className="shrink-0 text-[#8a8378]" />
+                  <span className="flex-1">{label}</span>
+                </button>
+              ))}
+            </div>
           ))}
         </div>
 
