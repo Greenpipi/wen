@@ -1,0 +1,405 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import clsx from 'clsx';
+import {
+  Anchor,
+  BookOpen,
+  ChevronDown,
+  ChevronRight,
+  FileText,
+  FolderClosed,
+  Lightbulb,
+  Lock,
+  MapPin,
+  Minus,
+  MoreHorizontal,
+  PenTool,
+  Pencil,
+  Plus,
+  Settings,
+  Sun,
+  Trash2,
+  Users,
+  Wrench,
+  X,
+} from 'lucide-react';
+import { useNavigate } from 'react-router-dom';
+import { useWorkspace } from '@/features/workspace/WorkspaceContext';
+import { useAuth } from '@/features/auth/AuthContext';
+import { useVault } from '@/features/auth/VaultContext';
+import { createProject } from '@/lib/db/repo';
+import type { DecryptedDocument } from '@/lib/db/repo';
+import { schedulePush } from '@/lib/sync';
+
+interface SidebarProps {
+  mobileOpen: boolean;
+  onClose: () => void;
+}
+
+const NAV_ITEMS = [
+  { icon: Sun, label: '今日' },
+  { icon: Users, label: '人物' },
+  { icon: MapPin, label: '地点' },
+  { icon: Anchor, label: '伏笔' },
+  { icon: Wrench, label: '补丁' },
+  { icon: Lightbulb, label: '灵感' },
+  { icon: PenTool, label: '画板' },
+] as const;
+
+function typeIcon(type: DecryptedDocument['type']) {
+  if (type === 'part') return <FolderClosed size={14} className="shrink-0 text-[#8a8378]" />;
+  if (type === 'chapter') return <FileText size={13} className="shrink-0 text-[#8a8378]" />;
+  return <Minus size={13} className="shrink-0 text-[#b3ada3]" />;
+}
+
+export function Sidebar({ mobileOpen, onClose }: SidebarProps) {
+  const { project, projects, docs, current, addDoc, removeDoc, renameDoc, switchProject, selectDoc, loading } = useWorkspace();
+  const { ownerId, session, signOut, leaveLocalMode, localMode } = useAuth();
+  const { mk, lock } = useVault();
+  const navigate = useNavigate();
+
+  const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [editValue, setEditValue] = useState('');
+  const [hint, setHint] = useState<string | null>(null);
+  const [switcherOpen, setSwitcherOpen] = useState(false);
+  const [newProject, setNewProject] = useState(false);
+  const [projectTitle, setProjectTitle] = useState('');
+  const hintTimer = useRef<number | null>(null);
+  const switcherRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!switcherOpen) return;
+    function onOutside(event: MouseEvent) {
+      if (switcherRef.current && !switcherRef.current.contains(event.target as Node)) {
+        setSwitcherOpen(false);
+        setNewProject(false);
+      }
+    }
+    document.addEventListener('mousedown', onOutside);
+    return () => document.removeEventListener('mousedown', onOutside);
+  }, [switcherOpen]);
+
+  useEffect(() => {
+    if (!mobileOpen) return;
+    function onKey(event: KeyboardEvent) {
+      if (event.key === 'Escape') onClose();
+    }
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [mobileOpen, onClose]);
+
+  const childrenMap = useMemo(() => {
+    const map = new Map<string | null, DecryptedDocument[]>();
+    for (const doc of docs) {
+      const key = doc.parentId;
+      if (!map.has(key)) map.set(key, []);
+      map.get(key)!.push(doc);
+    }
+    for (const list of map.values()) list.sort((a, b) => a.sortOrder - b.sortOrder);
+    return map;
+  }, [docs]);
+
+  function showHint(label: string) {
+    setHint(`${label}将在 P1 阶段开放`);
+    if (hintTimer.current) window.clearTimeout(hintTimer.current);
+    hintTimer.current = window.setTimeout(() => setHint(null), 2200);
+  }
+
+  function startRename(doc: DecryptedDocument) {
+    setEditingId(doc.id);
+    setEditValue(doc.title);
+  }
+
+  async function commitRename() {
+    if (!editingId) return;
+    const id = editingId;
+    const value = editValue.trim();
+    setEditingId(null);
+    if (value) await renameDoc(id, value);
+  }
+
+  async function createNewProject() {
+    if (!mk || !projectTitle.trim()) return;
+    const created = await createProject(mk, ownerId, projectTitle.trim());
+    if (session) schedulePush(ownerId);
+    setProjectTitle('');
+    setNewProject(false);
+    setSwitcherOpen(false);
+    navigate(`/p/${created.id}`);
+  }
+
+  function toggle(id: string) {
+    setCollapsed((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }
+
+  function renderRows(parentId: string | null, depth: number): React.ReactNode[] {
+    const list = childrenMap.get(parentId) ?? [];
+    return list.flatMap((doc) => {
+      const hasChildren = (childrenMap.get(doc.id)?.length ?? 0) > 0;
+      const isOpen = !collapsed.has(doc.id);
+      const isEditing = editingId === doc.id;
+      const rows: React.ReactNode[] = [
+        <div
+          key={doc.id}
+          className="binder-row group"
+          data-active={current?.id === doc.id}
+          data-type={doc.type}
+          style={{ paddingLeft: 8 + depth * 14 }}
+          onClick={() => {
+            if (!isEditing) selectDoc(doc.id);
+          }}
+        >
+          {hasChildren ? (
+            <button
+              type="button"
+              className="flex h-4 w-4 shrink-0 items-center justify-center rounded hover:bg-black/5"
+              onClick={(event) => {
+                event.stopPropagation();
+                toggle(doc.id);
+              }}
+            >
+              {isOpen ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
+            </button>
+          ) : (
+            <span className="w-4 shrink-0" />
+          )}
+          {typeIcon(doc.type)}
+          {isEditing ? (
+            <input
+              autoFocus
+              className="min-w-0 flex-1 rounded border border-line bg-white px-1 py-0.5 text-[13px] outline-none"
+              value={editValue}
+              onChange={(event) => setEditValue(event.target.value)}
+              onBlur={commitRename}
+              onKeyDown={(event) => {
+                if (event.key === 'Enter') void commitRename();
+                if (event.key === 'Escape') setEditingId(null);
+              }}
+              onClick={(event) => event.stopPropagation()}
+            />
+          ) : (
+            <span className="min-w-0 flex-1 truncate">{doc.title}</span>
+          )}
+          {!isEditing && (
+            <span className="flex items-center gap-0.5 opacity-0 transition-opacity group-hover:opacity-100">
+              {(doc.type === 'part' || doc.type === 'chapter') && (
+                <button
+                  type="button"
+                  title={doc.type === 'part' ? '新建章节' : '新建场景'}
+                  className="flex h-5 w-5 items-center justify-center rounded hover:bg-black/5"
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    void addDoc(doc.id, doc.type === 'part' ? 'chapter' : 'scene');
+                  }}
+                >
+                  <Plus size={12} />
+                </button>
+              )}
+              <button
+                type="button"
+                title="重命名"
+                className="flex h-5 w-5 items-center justify-center rounded hover:bg-black/5"
+                onClick={(event) => {
+                  event.stopPropagation();
+                  startRename(doc);
+                }}
+              >
+                <Pencil size={11} />
+              </button>
+              <button
+                type="button"
+                title="删除"
+                className="flex h-5 w-5 items-center justify-center rounded text-[#9a9188] hover:bg-black/5 hover:text-danger"
+                onClick={(event) => {
+                  event.stopPropagation();
+                  if (window.confirm(`删除“${doc.title}”及其子项？`)) void removeDoc(doc.id);
+                }}
+              >
+                <Trash2 size={11} />
+              </button>
+            </span>
+          )}
+        </div>,
+      ];
+      if (hasChildren && isOpen) rows.push(...renderRows(doc.id, depth + 1));
+      return rows;
+    });
+  }
+
+  return (
+    <>
+      {mobileOpen && <div className="fixed inset-0 z-30 bg-black/20 md:hidden" onClick={onClose} />}
+      <aside
+        className={clsx(
+          'fixed inset-y-0 left-0 z-40 flex w-[264px] shrink-0 flex-col border-r border-line bg-sidebar transition-transform md:static md:translate-x-0',
+          mobileOpen ? 'translate-x-0' : '-translate-x-full',
+        )}
+      >
+        <div className="px-3 pb-2 pt-3">
+          <div className="relative" ref={switcherRef}>
+            <button
+              type="button"
+              className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left transition-colors hover:bg-black/5"
+              onClick={() => setSwitcherOpen((open) => !open)}
+            >
+              <div className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-ink text-[12px] font-semibold text-white">
+                闻
+              </div>
+              <div className="min-w-0 flex-1">
+                <div className="truncate text-[13px] font-medium">{project?.title ?? '未命名作品'}</div>
+                <div className="truncate text-[10px] text-faint">
+                  {project?.subtitle || (localMode ? '本地试用' : session?.user.email ?? '已加密')}
+                </div>
+              </div>
+              <ChevronDown size={13} className="text-faint" />
+            </button>
+
+            {switcherOpen && (
+              <div className="wen-fade absolute left-0 right-0 top-[42px] z-50 rounded-lg border border-line bg-white p-1.5 shadow-[0_12px_32px_rgba(30,25,20,0.12)]">
+                <div className="px-2 pb-1 pt-1 text-[10px] uppercase tracking-wider text-faint">作品</div>
+                {projects.map((item) => (
+                  <button
+                    key={item.id}
+                    type="button"
+                    className={clsx(
+                      'flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-[12px] hover:bg-[#f2f0ec]',
+                      item.id === project?.id && 'bg-[#f2f0ec]',
+                    )}
+                    onClick={() => {
+                      setSwitcherOpen(false);
+                      switchProject(item.id);
+                    }}
+                  >
+                    <BookOpen size={13} className="text-muted" />
+                    <span className="min-w-0 flex-1 truncate">{item.title}</span>
+                    {item.id === project?.id && <span className="text-[10px] text-brand">当前</span>}
+                  </button>
+                ))}
+                <div className="my-1 h-px bg-line" />
+                {newProject ? (
+                  <div className="flex gap-1 p-1">
+                    <input
+                      autoFocus
+                      className="input h-7 min-w-0 flex-1 px-2 py-0 text-[12px]"
+                      placeholder="作品名"
+                      value={projectTitle}
+                      onChange={(event) => setProjectTitle(event.target.value)}
+                      onKeyDown={(event) => {
+                        if (event.key === 'Enter') void createNewProject();
+                        if (event.key === 'Escape') setNewProject(false);
+                      }}
+                    />
+                    <button className="btn h-7 px-2 text-[11px]" onClick={() => void createNewProject()}>
+                      建
+                    </button>
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-[12px] text-muted hover:bg-[#f2f0ec]"
+                    onClick={() => setNewProject(true)}
+                  >
+                    <Plus size={13} />
+                    新建作品
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
+        </div>
+
+        <nav className="space-y-0.5 px-2 pt-1">
+          <div className="flex items-center justify-between px-2 pb-1 pt-2">
+            <span className="text-[10px] font-medium uppercase tracking-wider text-faint">正文</span>
+            <button
+              type="button"
+              title="新建一卷"
+              className="flex h-5 w-5 items-center justify-center rounded text-[#9a9188] hover:bg-black/5"
+              onClick={() => void addDoc(null, 'part')}
+            >
+              <Plus size={12} />
+            </button>
+          </div>
+          <div className="max-h-[44vh] overflow-y-auto pb-1">
+            {loading ? (
+              <div className="px-2 py-2 text-[12px] text-faint">正在解密目录…</div>
+            ) : docs.length === 0 ? (
+              <div className="px-2 py-3 text-[12px] leading-5 text-faint">
+                还没有内容。
+                <button className="ml-1 text-brand" onClick={() => void addDoc(null, 'part')}>
+                  新建第一卷
+                </button>
+              </div>
+            ) : (
+              renderRows(null, 0)
+            )}
+          </div>
+        </nav>
+
+        <div className="mt-2 px-2">
+          <div className="px-2 pb-1 text-[10px] font-medium uppercase tracking-wider text-faint">资料与创作</div>
+          {NAV_ITEMS.map(({ icon: Icon, label }) => (
+            <button
+              key={label}
+              type="button"
+              className="binder-row text-muted"
+              onClick={() => showHint(label)}
+            >
+              <span className="w-4" />
+              <Icon size={14} className="shrink-0 text-[#8a8378]" />
+              <span className="flex-1">{label}</span>
+              <span className="rounded bg-[#edeae4] px-1 py-0.5 text-[9px] text-faint">P1</span>
+            </button>
+          ))}
+          <button type="button" className="binder-row text-muted" onClick={() => showHint('设置')}>
+            <span className="w-4" />
+            <Settings size={14} className="shrink-0 text-[#8a8378]" />
+            <span className="flex-1">设置</span>
+          </button>
+        </div>
+
+        <div className="mt-auto px-3 pb-3 pt-3">
+          {hint && <div className="mb-2 rounded-md bg-white px-2 py-1.5 text-[11px] text-muted shadow-sm">{hint}</div>}
+          <div className="flex items-center gap-2 rounded-md px-1 py-1 text-[11px] text-muted">
+            <span className={clsx('h-1.5 w-1.5 rounded-full', session ? 'bg-[#5c9a78]' : 'bg-[#c2a45a]')} />
+            <span className="min-w-0 flex-1 truncate">
+              {session ? '端到端加密 · 云端同步' : '端到端加密 · 仅本地'}
+            </span>
+            <button type="button" title="锁定" className="rounded p-1 hover:bg-black/5" onClick={lock}>
+              <Lock size={13} />
+            </button>
+            <button
+              type="button"
+              title={localMode ? '退出本地试用' : '退出登录'}
+              className="rounded p-1 hover:bg-black/5"
+              onClick={() => {
+                if (localMode) {
+                  leaveLocalMode();
+                  return;
+                }
+                if (window.confirm('退出登录？本机稿件仍保留，重新登录后可继续。')) {
+                  void signOut();
+                }
+              }}
+            >
+              <MoreHorizontal size={14} />
+            </button>
+          </div>
+        </div>
+
+        <button
+          type="button"
+          className="absolute right-2 top-2 rounded p-1 text-muted hover:bg-black/5 md:hidden"
+          onClick={onClose}
+        >
+          <X size={16} />
+        </button>
+      </aside>
+    </>
+  );
+}

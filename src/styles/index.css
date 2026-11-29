@@ -1,0 +1,200 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --canvas: #ffffff;
+  --surface: #ffffff;
+  --sidebar: #f7f6f3;
+  --ink: #2f2d2a;
+  --muted: #78736b;
+  --faint: #a8a29a;
+  --line: #eae7e1;
+  --line-strong: #ded9d1;
+  --brand: #6c5ce7;
+  --brand-soft: #efedfd;
+  --danger: #c4553f;
+  --ok: #3f7d5c;
+  --radius: 8px;
+  color-scheme: light;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
+body {
+  margin: 0;
+  background: var(--canvas);
+  color: var(--ink);
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB',
+    'Microsoft YaHei', sans-serif;
+  font-size: 14px;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+button {
+  font-family: inherit;
+  color: inherit;
+}
+
+::selection {
+  background: #ddd6fd;
+}
+
+*::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+*::-webkit-scrollbar-thumb {
+  background: #d9d5cd;
+  border: 3px solid transparent;
+  background-clip: content-box;
+  border-radius: 999px;
+}
+*::-webkit-scrollbar-thumb:hover {
+  background: #c5c0b6;
+  background-clip: content-box;
+}
+*::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+@layer components {
+  .btn {
+    @apply inline-flex items-center justify-center gap-1.5 rounded-md border border-line bg-surface px-3 py-1.5 text-[13px] font-medium text-ink transition-colors;
+  }
+  .btn:hover {
+    background: #f6f5f2;
+  }
+  .btn-primary {
+    @apply border-transparent bg-brand text-white;
+  }
+  .btn-primary:hover {
+    background: #5b4bd6;
+  }
+  .btn-ghost {
+    @apply border-transparent bg-transparent;
+  }
+  .btn-ghost:hover {
+    background: #eeece8;
+  }
+  .input {
+    @apply w-full rounded-md border border-line bg-surface px-3 py-2 text-[14px] text-ink outline-none transition;
+  }
+  .input:focus {
+    border-color: #b9b1f0;
+    box-shadow: 0 0 0 3px rgba(108, 92, 231, 0.12);
+  }
+  .field-label {
+    @apply mb-1.5 block text-[11px] font-medium uppercase tracking-wider text-faint;
+  }
+  .chip {
+    @apply inline-flex items-center gap-1 rounded-full border border-line px-2 py-0.5 text-[11px] text-muted;
+  }
+}
+
+/* ---------- 编辑器排版 ---------- */
+.wen-editor .tiptap {
+  outline: none;
+  min-height: 55vh;
+  font-family: 'Noto Serif SC', 'Songti SC', Georgia, serif;
+  font-size: 18px;
+  line-height: 1.95;
+  color: #302e2b;
+  letter-spacing: 0.01em;
+}
+
+.wen-editor .tiptap p {
+  margin: 0 0 1.05em;
+}
+
+.wen-editor .tiptap h1,
+.wen-editor .tiptap h2,
+.wen-editor .tiptap h3 {
+  font-family: inherit;
+  font-weight: 600;
+  line-height: 1.5;
+  margin: 1.6em 0 0.6em;
+}
+
+.wen-editor .tiptap h1 {
+  font-size: 1.55em;
+}
+.wen-editor .tiptap h2 {
+  font-size: 1.3em;
+}
+.wen-editor .tiptap h3 {
+  font-size: 1.12em;
+}
+
+.wen-editor .tiptap blockquote {
+  margin: 1.2em 0;
+  padding-left: 1em;
+  border-left: 2px solid var(--line-strong);
+  color: var(--muted);
+}
+
+.wen-editor .tiptap ul,
+.wen-editor .tiptap ol {
+  padding-left: 1.4em;
+  margin: 0 0 1em;
+}
+
+.wen-editor .tiptap hr {
+  border: none;
+  border-top: 1px solid var(--line);
+  margin: 2em 0;
+}
+
+.wen-editor .tiptap p.is-editor-empty:first-child::before {
+  content: attr(data-placeholder);
+  float: left;
+  color: var(--faint);
+  pointer-events: none;
+  height: 0;
+}
+
+/* ---------- 动效 ---------- */
+@keyframes wen-fade-up {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.wen-fade {
+  animation: wen-fade-up 160ms ease-out;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .wen-fade {
+    animation: none;
+  }
+}
+
+/* ---------- Binder ---------- */
+.binder-row {
+  @apply flex w-full items-center gap-1.5 rounded-md px-2 py-[5px] text-left text-[13px] text-ink transition-colors;
+}
+.binder-row:hover {
+  background: #ecebe7;
+}
+.binder-row[data-active='true'] {
+  background: #e8e5df;
+  font-weight: 500;
+}
+.binder-row[data-type='scene'] {
+  color: #55514b;
+}

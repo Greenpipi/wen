@@ -1,0 +1,146 @@
+import { useEffect, useRef } from 'react';
+import { EditorContent, useEditor } from '@tiptap/react';
+import StarterKit from '@tiptap/starter-kit';
+import Placeholder from '@tiptap/extension-placeholder';
+import {
+  Bold,
+  Heading2,
+  Italic,
+  List,
+  Quote,
+  Redo2,
+  Strikethrough,
+  Undo2,
+} from 'lucide-react';
+import clsx from 'clsx';
+import { useWorkspace } from '@/features/workspace/WorkspaceContext';
+import { SaveBadge } from '@/features/workspace/PageHeader';
+
+function ToolButton({
+  active,
+  disabled,
+  title,
+  onClick,
+  children,
+}: {
+  active?: boolean;
+  disabled?: boolean;
+  title: string;
+  onClick: () => void;
+  children: React.ReactNode;
+}) {
+  return (
+    <button
+      type="button"
+      title={title}
+      disabled={disabled}
+      onMouseDown={(event) => event.preventDefault()}
+      onClick={onClick}
+      className={clsx(
+        'flex h-7 w-7 items-center justify-center rounded text-[#6b655c] transition-colors hover:bg-[#efede8]',
+        active && 'bg-[#ece9e3] text-ink',
+        disabled && 'opacity-30',
+      )}
+    >
+      {children}
+    </button>
+  );
+}
+
+export function EditorPane() {
+  const { current, updateDraft, docs, selectDoc, addDoc } = useWorkspace();
+  const draftRef = useRef(updateDraft);
+  draftRef.current = updateDraft;
+
+  const editor = useEditor({
+    extensions: [
+      StarterKit.configure({ heading: { levels: [2, 3] } }),
+      Placeholder.configure({ placeholder: '从这里开始写。别急，先让文字落下来…' }),
+    ],
+    editorProps: {
+      attributes: { class: 'tiptap' },
+    },
+    onUpdate: ({ editor: instance }) => {
+      draftRef.current({ content: instance.getHTML() });
+    },
+  });
+
+  useEffect(() => {
+    if (!editor || !current) return;
+    editor.commands.setContent(current.content || '', false);
+    editor.commands.focus('end');
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [current?.id, editor]);
+
+  if (!current) {
+    return (
+      <div className="flex flex-1 flex-col items-center justify-center px-6 text-center">
+        <div className="max-w-[320px]">
+          <h2 className="font-serif text-[22px] text-ink">选择一个场景开始写作</h2>
+          <p className="mt-2 text-[13px] leading-6 text-muted">
+            左侧目录里的章节与场景都已加密保存。也可以直接新建一个场景。
+          </p>
+          <div className="mt-5 flex flex-col gap-1.5">
+            {docs.filter((doc) => doc.type === 'scene').slice(0, 5).map((doc) => (
+              <button
+                key={doc.id}
+                type="button"
+                onClick={() => selectDoc(doc.id)}
+                className="rounded-md border border-line bg-white px-3 py-2 text-left text-[13px] hover:border-line-strong"
+              >
+                {doc.title}
+              </button>
+            ))}
+            <button type="button" className="btn mt-2" onClick={() => void addDoc(null, 'scene')}>
+              新建场景
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="flex min-h-0 flex-1 flex-col">
+      <div className="flex items-center gap-0.5 border-b border-line px-4 py-1.5 md:px-8">
+        <ToolButton title="粗体" active={editor?.isActive('bold')} onClick={() => editor?.chain().focus().toggleBold().run()}>
+          <Bold size={15} />
+        </ToolButton>
+        <ToolButton title="斜体" active={editor?.isActive('italic')} onClick={() => editor?.chain().focus().toggleItalic().run()}>
+          <Italic size={15} />
+        </ToolButton>
+        <ToolButton title="删除线" active={editor?.isActive('strike')} onClick={() => editor?.chain().focus().toggleStrike().run()}>
+          <Strikethrough size={15} />
+        </ToolButton>
+        <span className="mx-1.5 h-4 w-px bg-line" />
+        <ToolButton title="小标题" active={editor?.isActive('heading', { level: 2 })} onClick={() => editor?.chain().focus().toggleHeading({ level: 2 }).run()}>
+          <Heading2 size={15} />
+        </ToolButton>
+        <ToolButton title="列表" active={editor?.isActive('bulletList')} onClick={() => editor?.chain().focus().toggleBulletList().run()}>
+          <List size={15} />
+        </ToolButton>
+        <ToolButton title="引用" active={editor?.isActive('blockquote')} onClick={() => editor?.chain().focus().toggleBlockquote().run()}>
+          <Quote size={15} />
+        </ToolButton>
+        <span className="mx-1.5 h-4 w-px bg-line" />
+        <ToolButton title="撤销" disabled={!editor?.can().undo()} onClick={() => editor?.chain().focus().undo().run()}>
+          <Undo2 size={15} />
+        </ToolButton>
+        <ToolButton title="重做" disabled={!editor?.can().redo()} onClick={() => editor?.chain().focus().redo().run()}>
+          <Redo2 size={15} />
+        </ToolButton>
+      </div>
+
+      <div className="min-h-0 flex-1 overflow-y-auto">
+        <div className="wen-editor mx-auto max-w-[760px] px-6 pb-40 pt-7 md:px-10">
+          <EditorContent editor={editor} />
+        </div>
+      </div>
+
+      <div className="flex items-center justify-between border-t border-line px-4 py-1.5 text-[11px] text-faint md:px-8">
+        <span>{current.wordCount.toLocaleString('zh-CN')} 字</span>
+        <SaveBadge />
+      </div>
+    </div>
+  );
+}
