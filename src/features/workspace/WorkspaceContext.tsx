@@ -17,6 +17,7 @@ import {
   listProjects,
   loadDocument,
   renameDocument,
+  renameProject as renameProjectRecord,
   saveDocumentContent,
   softDeleteDocument,
   softDeleteProject,
@@ -51,6 +52,7 @@ interface WorkspaceValue {
   removeDoc: (id: string) => Promise<void>;
   moveDoc: (id: string, parentId: string | null, beforeId: string | null) => Promise<void>;
   deleteProject: (id: string) => Promise<void>;
+  renameProject: (id: string, title: string) => Promise<void>;
   switchProject: (id: string) => void;
   selectDoc: (id: string) => void;
   reloadDocs: () => Promise<void>;
@@ -468,6 +470,18 @@ export function WorkspaceProvider({
     },
     [hasCloud, ownerId, projectId, mk],
   );
+  const renameProject = useCallback(
+    async (id: string, title: string) => {
+      if (!mk || !title.trim()) return;
+      await renameProjectRecord(mk, id, title.trim());
+      const next = title.trim();
+      setProjects((prev) => prev.map((item) => (item.id === id ? { ...item, title: next } : item)));
+      setProject((prev) => (prev && prev.id === id ? { ...prev, title: next } : prev));
+      if (hasCloud) schedulePush(ownerId);
+    },
+    [mk, hasCloud, ownerId],
+  );
+
   const selectDoc = useCallback((id: string) => navigateRef.current(`/p/${projectId}/d/${id}`), [projectId]);
   const markSyncing = useCallback(() => {
     if (!hasCloud) return;
@@ -495,6 +509,7 @@ export function WorkspaceProvider({
       removeDoc,
       moveDoc,
       deleteProject,
+      renameProject,
       switchProject,
       selectDoc,
       reloadDocs,
@@ -518,6 +533,7 @@ export function WorkspaceProvider({
       removeDoc,
       moveDoc,
       deleteProject,
+      renameProject,
       switchProject,
       selectDoc,
       reloadDocs,

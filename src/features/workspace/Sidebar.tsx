@@ -90,7 +90,7 @@ interface DragState {
 }
 
 export function Sidebar({ mobileOpen, onClose }: SidebarProps) {
-  const { project, projects, docs, current, addDoc, removeDoc, moveDoc, renameDoc, switchProject, deleteProject, selectDoc, loading, ensureDocsTitles } = useWorkspace();
+  const { project, projects, docs, current, addDoc, removeDoc, moveDoc, renameDoc, switchProject, deleteProject, renameProject, selectDoc, loading, ensureDocsTitles } = useWorkspace();
   const { ownerId, session, signOut, leaveLocalMode, localMode } = useAuth();
   const { mk, lock } = useVault();
   const navigate = useNavigate();
@@ -102,6 +102,10 @@ export function Sidebar({ mobileOpen, onClose }: SidebarProps) {
   const [switcherOpen, setSwitcherOpen] = useState(false);
   const [newProject, setNewProject] = useState(false);
   const [projectTitle, setProjectTitle] = useState('');
+  const [renamingProjectId, setRenamingProjectId] = useState<string | null>(null);
+  const [projectRenameDraft, setProjectRenameDraft] = useState('');
+  const [projectMenuId, setProjectMenuId] = useState<string | null>(null);
+  const renamingProjectRef = useRef<string | null>(null);
   const [visibleCount, setVisibleCount] = useState(50);
   const switcherRef = useRef<HTMLDivElement | null>(null);
   const [drag, setDrag] = useState<DragState | null>(null);
@@ -301,6 +305,26 @@ export function Sidebar({ mobileOpen, onClose }: SidebarProps) {
     navigate(`/p/${created.id}`);
   }
 
+  function startProjectRename(id: string, title: string) {
+    renamingProjectRef.current = id;
+    setRenamingProjectId(id);
+    setProjectRenameDraft(title);
+  }
+
+  function cancelProjectRename() {
+    renamingProjectRef.current = null;
+    setRenamingProjectId(null);
+  }
+
+  async function commitProjectRename() {
+    const id = renamingProjectRef.current;
+    if (!id) return;
+    renamingProjectRef.current = null;
+    setRenamingProjectId(null);
+    const title = projectRenameDraft.trim();
+    if (title) await renameProject(id, title);
+  }
+
   async function removeProject(id: string, title: string) {
     if (!window.confirm(`删除作品“${title}”？其中的正文、设定和资料会一起删除，无法恢复。`)) return;
     setSwitcherOpen(false);
@@ -460,30 +484,74 @@ export function Sidebar({ mobileOpen, onClose }: SidebarProps) {
                   <div
                     key={item.id}
                     className={clsx(
-                      'flex items-center gap-1 rounded-md',
+                      'rounded-md',
                       item.id === project?.id && 'bg-[#f2f0ec]',
                     )}
                   >
-                    <button
-                      type="button"
-                      className="flex min-w-0 flex-1 items-center gap-2 rounded-md px-2 py-2 text-left text-[12px] hover:bg-[#f2f0ec]"
-                      onClick={() => {
-                        setSwitcherOpen(false);
-                        switchProject(item.id);
-                      }}
-                    >
-                      <BookOpen size={13} className="shrink-0 text-muted" />
-                      <span className="min-w-0 flex-1 truncate">{item.title}</span>
-                      {item.id === project?.id && <span className="shrink-0 text-[10px] text-brand">当前</span>}
-                    </button>
-                    <button
-                      type="button"
-                      aria-label={`删除作品 ${item.title}`}
-                      className="mr-1 flex h-7 w-7 shrink-0 items-center justify-center rounded text-[#a8a096] hover:bg-black/5 hover:text-danger"
-                      onClick={() => void removeProject(item.id, item.title)}
-                    >
-                      <Trash2 size={12} />
-                    </button>
+                    <div className="flex items-center gap-1">
+                      {renamingProjectId === item.id ? (
+                        <div className="flex min-w-0 flex-1 items-center gap-2 px-2 py-1">
+                          <BookOpen size={13} className="shrink-0 text-muted" />
+                          <input
+                            autoFocus
+                            className="input h-7 min-w-0 flex-1 px-2 py-0 text-[12px]"
+                            value={projectRenameDraft}
+                            onChange={(event) => setProjectRenameDraft(event.target.value)}
+                            onKeyDown={(event) => {
+                              if (event.key === 'Enter') void commitProjectRename();
+                              if (event.key === 'Escape') cancelProjectRename();
+                            }}
+                            onBlur={() => void commitProjectRename()}
+                          />
+                        </div>
+                      ) : (
+                        <button
+                          type="button"
+                          className="flex min-w-0 flex-1 items-center gap-2 rounded-md px-2 py-2 text-left text-[12px] hover:bg-black/5"
+                          onClick={() => {
+                            setProjectMenuId(null);
+                            setSwitcherOpen(false);
+                            switchProject(item.id);
+                          }}
+                        >
+                          <BookOpen size={13} className="shrink-0 text-muted" />
+                          <span className="min-w-0 flex-1 truncate">{item.title}</span>
+                          {item.id === project?.id && <span className="shrink-0 text-[10px] text-brand">当前</span>}
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        aria-label={`管理作品 ${item.title}`}
+                        className="mr-1 flex h-7 w-7 shrink-0 items-center justify-center rounded text-[#a8a096] hover:bg-black/5 hover:text-ink"
+                        onClick={() => setProjectMenuId((open) => (open === item.id ? null : item.id))}
+                      >
+                        <MoreHorizontal size={14} />
+                      </button>
+                    </div>
+                    {projectMenuId === item.id && (
+                      <div className="flex items-center gap-1 pb-2 pl-8 pr-2">
+                        <button
+                          type="button"
+                          className="rounded px-2 py-1 text-[11px] text-muted hover:bg-black/5 hover:text-ink"
+                          onClick={() => {
+                            setProjectMenuId(null);
+                            startProjectRename(item.id, item.title);
+                          }}
+                        >
+                          重命名
+                        </button>
+                        <button
+                          type="button"
+                          className="rounded px-2 py-1 text-[11px] text-muted hover:bg-black/5 hover:text-danger"
+                          onClick={() => {
+                            setProjectMenuId(null);
+                            void removeProject(item.id, item.title);
+                          }}
+                        >
+                          删除
+                        </button>
+                      </div>
+                    )}
                   </div>
                 ))}
                 <div className="my-1 h-px bg-line" />

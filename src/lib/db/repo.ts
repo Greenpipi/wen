@@ -101,6 +101,18 @@ export async function listProjects(mk: Uint8Array, ownerId: string): Promise<Dec
   return projects.sort((a, b) => a.createdAt.localeCompare(b.createdAt));
 }
 
+export async function renameProject(mk: Uint8Array, id: string, title: string): Promise<void> {
+  const row = await db.projects.get(id);
+  if (!row) throw new Error('作品不存在');
+  const key = await projectKey(mk, id);
+  await db.projects.put({
+    ...row,
+    title_ct: await encryptText(key, title, projectAad(id)),
+    updated_at: new Date().toISOString(),
+    dirty: 1,
+  });
+}
+
 export async function createProject(
   mk: Uint8Array,
   ownerId: string,
