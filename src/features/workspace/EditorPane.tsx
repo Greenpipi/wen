@@ -19,7 +19,7 @@ import {
 import clsx from 'clsx';
 import { useWorkspace } from '@/features/workspace/WorkspaceContext';
 import { useAuth } from '@/features/auth/AuthContext';
-import { loadDocument } from '@/lib/db/repo';
+import { createDocument, loadDocument } from '@/lib/db/repo';
 import { createAnnotation, createForeshadow, listAnnotationsForDocument, listCharacters, type DecryptedAnnotation, type DecryptedCharacter } from '@/lib/db/library';
 import { buildSuggestItems, computeSuggest, SLASH_COMMANDS, type SuggestItem, type SuggestState } from '@/features/workspace/suggestions';
 import { createAnnotationExtension } from '@/features/workspace/annotationExtension';
@@ -60,7 +60,7 @@ function ToolButton({
 }
 
 export function EditorPane() {
-  const { current, updateDraft, docs, selectDoc, addDoc, key, project, markSyncing } = useWorkspace();
+  const { current, updateDraft, docs, selectDoc, addDoc, key, project, markSyncing, reloadDocs } = useWorkspace();
   const { ownerId } = useAuth();
   const [toast, setToast] = useState<string | null>(null);
   const [selectionWords, setSelectionWords] = useState(0);
@@ -121,6 +121,30 @@ export function EditorPane() {
     const list = await listAnnotationsForDocument(key, current.id);
     annRef.current = list.filter((item) => item.quote.trim().length > 0);
     editor.view.dispatch(editor.state.tr.setMeta('annRefresh', true));
+  }
+
+  // 点击未解析的 [[标题]]：就地新建同名场景，链接立刻生效，不打断当前写作
+  async function createLinkedPage(title: string) {
+    if (!key || !project || !title.trim()) return;
+    const existing = docs.find((doc) => doc.title.trim() === title);
+    if (existing) {
+      selectDoc(existing.id);
+      return;
+    }
+    if (!window.confirm(`还没有「${title}」这个页面，新建一个场景？`)) return;
+    const siblings = docs.filter((doc) => doc.parentId === null);
+    const sortOrder = siblings.length ? Math.max(...siblings.map((doc) => doc.sortOrder)) + 1 : 0;
+    await createDocument(key, {
+      projectId: project.id,
+      ownerId,
+      parentId: null,
+      type: 'scene',
+      title,
+      sortOrder,
+    });
+    await reloadDocs();
+    markSyncing();
+    flash(`已新建场景「${title}」，链接已生效`);
   }
 
   const editor = useEditor({
@@ -322,11 +346,15 @@ export function EditorPane() {
             className="wen-editor mx-auto max-w-[760px] px-6 pb-40 pt-7 md:px-10"
             onClick={(event) => {
               const link = (event.target as HTMLElement).closest('[data-doc-id]') as HTMLElement | null;
-              const id = link?.getAttribute('data-doc-id');
+              if (!link) return;
+              const id = link.getAttribute('data-doc-id');
+              const title = link.getAttribute('data-doc-title') ?? '';
+              event.preventDefault();
+              event.stopPropagation();
               if (id) {
-                event.preventDefault();
-                event.stopPropagation();
                 selectDoc(id);
+              } else if (title) {
+                void createLinkedPage(title);
               }
             }}
           >
