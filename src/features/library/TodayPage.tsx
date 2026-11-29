@@ -66,6 +66,7 @@ export function TodayPage() {
   const [itemTitle, setItemTitle] = useState('');
   const [itemTarget, setItemTarget] = useState('');
   const [itemDue, setItemDue] = useState('');
+  const [notifyOn, setNotifyOn] = useState(() => localStorage.getItem('wen.notify') === '1');
 
   useEffect(() => {
     let active = true;
@@ -114,6 +115,49 @@ export function TodayPage() {
   const dailyTarget = plan?.dailyTarget ?? 0;
   const progress = dailyTarget > 0 ? Math.min(100, Math.round((todayWords / dailyTarget) * 100)) : 0;
   const streak = streakOf(logs);
+
+  useEffect(() => {
+    if (!notifyOn || typeof Notification === 'undefined') return;
+    const check = () => {
+      if (dailyTarget <= 0 || todayWords >= dailyTarget) return;
+      if (new Date().getHours() < 20) return;
+      const key = `wen.notify.${todayKey()}`;
+      if (localStorage.getItem(key) === '1') return;
+      try {
+        new Notification('今天的写作还没完成', { body: `还差 ${dailyTarget - todayWords} 字` });
+        localStorage.setItem(key, '1');
+      } catch {
+        /* ignore */
+      }
+    };
+    const timer = window.setInterval(check, 60 * 60 * 1000);
+    check();
+    return () => window.clearInterval(timer);
+  }, [notifyOn, dailyTarget, todayWords]);
+
+  async function toggleNotify() {
+    if (notifyOn) {
+      localStorage.removeItem('wen.notify');
+      setNotifyOn(false);
+      return;
+    }
+    if (typeof Notification === 'undefined') {
+      window.alert('当前浏览器不支持通知');
+      return;
+    }
+    const permission = await Notification.requestPermission();
+    if (permission !== 'granted') {
+      window.alert('未获得通知权限，可在浏览器设置里允许');
+      return;
+    }
+    localStorage.setItem('wen.notify', '1');
+    setNotifyOn(true);
+    try {
+      new Notification('闻 · 提醒已开启', { body: '每天 20:00 后若未达日目标，会提醒你一次。' });
+    } catch {
+      /* ignore */
+    }
+  }
 
   async function saveTargets() {
     if (!key || !project) return;
@@ -196,6 +240,12 @@ export function TodayPage() {
           <StatCard label="待处理" value={`${patchCount + foreshadowCount}`} hint={`补丁 ${patchCount} · 伏笔 ${foreshadowCount}`} />
         </div>
 
+        {dailyTarget > 0 && todayWords < dailyTarget && (
+          <div className="mt-4 rounded-md border border-[#f0e2c4] bg-[#fbf3e6] px-3 py-2 text-[12px] text-[#8a6420]">
+            今天还差 {(dailyTarget - todayWords).toLocaleString('zh-CN')} 字，写一点是一点。
+          </div>
+        )}
+
         <div className="mt-4 rounded-lg border border-line bg-white p-4">
           <div className="mb-2 flex items-center justify-between">
             <span className="inline-flex items-center gap-1.5 text-[12px] font-medium text-ink">
@@ -227,6 +277,9 @@ export function TodayPage() {
             />
             <button className="btn h-7 px-2.5 text-[11px]" onClick={() => void saveTargets()}>
               保存目标
+            </button>
+            <button className="btn h-7 px-2.5 text-[11px]" onClick={() => void toggleNotify()}>
+              {notifyOn ? '提醒已开启' : '开启提醒'}
             </button>
           </div>
         </div>

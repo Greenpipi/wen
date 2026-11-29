@@ -36,6 +36,8 @@ function nowIso(): string {
 // ---------------------------------------------------------------
 export interface CharacterProfile {
   role?: string;
+  template?: string;
+  custom?: { label: string; value: string }[];
   age?: string;
   identity?: string;
   appearance?: string;

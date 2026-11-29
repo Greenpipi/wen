@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import clsx from 'clsx';
-import { ChevronDown, Plus, Trash2, UserRound, X } from 'lucide-react';
+import { ChevronDown, List, Plus, Table2, Trash2, UserRound, X } from 'lucide-react';
 import { useWorkspace } from '@/features/workspace/WorkspaceContext';
 import { useAuth } from '@/features/auth/AuthContext';
 import {
@@ -42,6 +42,14 @@ const CATEGORY_LABEL: Record<RelationshipCategory, string> = {
 
 const ROLE_SUGGEST = ['主角', '配角', '反派', '恋人', '导师', '群像'];
 
+const TEMPLATES: { key: string; label: string; role: string; fields: string[] }[] = [
+  { key: 'protagonist', label: '主角', role: '主角', fields: ['外貌', '性格', '欲望', '恐惧', '人物弧光', '秘密', '说话方式'] },
+  { key: 'support', label: '配角', role: '配角', fields: ['身份', '与主角关系', '功能', '外貌', '说话方式'] },
+  { key: 'villain', label: '反派', role: '反派', fields: ['动机', '手段', '底线', '与主角关系', '人物弧光'] },
+  { key: 'lover', label: '恋人', role: '恋人', fields: ['与谁', '关系阶段', '阻碍', '秘密'] },
+  { key: 'mentor', label: '导师', role: '导师', fields: ['能力', '代价', '与主角关系', '退场方式'] },
+];
+
 const PROFILE_FIELDS: { key: keyof CharacterProfile; label: string; multiline?: boolean; placeholder?: string }[] = [
   { key: 'identity', label: '身份', placeholder: '例如：边城守将之女' },
   { key: 'age', label: '年龄', placeholder: '例如：十九' },
@@ -64,6 +72,7 @@ export function CharactersPage() {
   const [aliasInput, setAliasInput] = useState('');
   const [appearance, setAppearance] = useState<AppearanceEntry | null>(null);
   const [scanning, setScanning] = useState(false);
+  const [view, setView] = useState<'list' | 'table'>('list');
   const [relTarget, setRelTarget] = useState('');
   const [relLabel, setRelLabel] = useState('');
   const [relCategory, setRelCategory] = useState<RelationshipCategory>('other');
@@ -229,6 +238,49 @@ export function CharactersPage() {
     scheduleSave();
   }
 
+  function applyTemplate(key: string) {
+    const template = TEMPLATES.find((item) => item.key === key);
+    if (!template) return;
+    setDraft((prev) => {
+      if (!prev) return prev;
+      const existing = prev.profile.custom ?? [];
+      const custom = template.fields.map(
+        (label) => existing.find((field) => field.label === label) ?? { label, value: '' },
+      );
+      return { ...prev, profile: { ...prev.profile, role: template.role, template: template.label, custom } };
+    });
+    scheduleSave();
+  }
+
+  function patchCustom(index: number, value: string) {
+    setDraft((prev) => {
+      if (!prev) return prev;
+      const custom = (prev.profile.custom ?? []).map((field, i) => (i === index ? { ...field, value } : field));
+      return { ...prev, profile: { ...prev.profile, custom } };
+    });
+    scheduleSave();
+  }
+
+  function addCustomField() {
+    const label = window.prompt('新字段名称');
+    if (!label || !label.trim()) return;
+    setDraft((prev) =>
+      prev
+        ? { ...prev, profile: { ...prev.profile, custom: [...(prev.profile.custom ?? []), { label: label.trim(), value: '' }] } }
+        : prev,
+    );
+    scheduleSave();
+  }
+
+  function removeCustomField(index: number) {
+    setDraft((prev) =>
+      prev
+        ? { ...prev, profile: { ...prev.profile, custom: (prev.profile.custom ?? []).filter((_, i) => i !== index) } }
+        : prev,
+    );
+    scheduleSave();
+  }
+
   async function addCharacter() {
     if (!key || !project) return;
     const created = await createCharacter(key, {
@@ -275,6 +327,44 @@ export function CharactersPage() {
         />
       );
     }
+    if (view === 'table') {
+      return (
+        <div className="overflow-x-auto rounded-lg border border-line bg-white">
+          <table className="w-full text-left text-[12px]">
+            <thead className="border-b border-line text-[10px] uppercase tracking-wider text-faint">
+              <tr>
+                <th className="px-3 py-2 font-medium">姓名</th>
+                <th className="px-3 py-2 font-medium">角色</th>
+                <th className="px-3 py-2 font-medium">身份</th>
+                <th className="px-3 py-2 font-medium">模板</th>
+                <th className="px-3 py-2 font-medium">标签</th>
+                <th className="px-3 py-2 font-medium">更新时间</th>
+              </tr>
+            </thead>
+            <tbody>
+              {list.map((item) => (
+                <tr
+                  key={item.id}
+                  onClick={() => {
+                    setSelectedId(item.id);
+                    setView('list');
+                  }}
+                  className="cursor-pointer border-b border-line last:border-0 hover:bg-[#f7f6f3]"
+                >
+                  <td className="px-3 py-2 text-ink">{item.name}</td>
+                  <td className="px-3 py-2 text-muted">{item.profile.role || '—'}</td>
+                  <td className="px-3 py-2 text-muted">{item.profile.identity || '—'}</td>
+                  <td className="px-3 py-2 text-muted">{item.profile.template || '—'}</td>
+                  <td className="px-3 py-2 text-muted">{(item.profile.tags ?? []).join('、') || '—'}</td>
+                  <td className="px-3 py-2 text-faint">{new Date(item.updatedAt).toLocaleDateString('zh-CN')}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      );
+    }
+
     return (
       <div className="flex gap-5">
         <div className="w-[190px] shrink-0 space-y-1">
@@ -326,6 +416,22 @@ export function CharactersPage() {
                       </button>
                     ))}
                   </div>
+                  <div className="mt-1.5 flex items-center gap-1.5 text-[10px] text-faint">
+                    <span>模板</span>
+                    <select
+                      className="input h-6 w-auto py-0 text-[10px]"
+                      value={draft.profile.template ?? ''}
+                      onChange={(event) => applyTemplate(event.target.value)}
+                    >
+                      <option value="">选择模板</option>
+                      {TEMPLATES.map((template) => (
+                        <option key={template.key} value={template.key}>
+                          {template.label}
+                        </option>
+                      ))}
+                    </select>
+                    {draft.profile.template && <span>已套用：{draft.profile.template}</span>}
+                  </div>
                 </div>
                 <button
                   type="button"
@@ -359,6 +465,42 @@ export function CharactersPage() {
                     </FieldRow>
                   </div>
                 ))}
+              </div>
+
+              <div className="mt-5 border-t border-line pt-4">
+                <div className="mb-2 flex items-center justify-between">
+                  <span className="field-label mb-0">自定义字段</span>
+                  <button
+                    type="button"
+                    className="rounded px-1.5 py-0.5 text-[10px] text-muted hover:bg-black/5"
+                    onClick={addCustomField}
+                  >
+                    + 添加字段
+                  </button>
+                </div>
+                {(draft.profile.custom ?? []).length ? (
+                  <div className="space-y-1.5">
+                    {(draft.profile.custom ?? []).map((field, index) => (
+                      <div key={`${field.label}-${index}`} className="flex items-center gap-1.5">
+                        <span className="w-[88px] shrink-0 truncate text-[11px] text-faint">{field.label}</span>
+                        <input
+                          className="input h-7 min-w-0 flex-1 py-0 text-[11px]"
+                          value={field.value}
+                          onChange={(event) => patchCustom(index, event.target.value)}
+                        />
+                        <button
+                          type="button"
+                          className="shrink-0 rounded p-0.5 text-[#9a9188] hover:bg-black/5 hover:text-danger"
+                          onClick={() => removeCustomField(index)}
+                        >
+                          <X size={11} />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <p className="text-[11px] text-faint">套用模板或手动添加字段，例如「口头禅」「退场方式」。</p>
+                )}
               </div>
 
               <div className="mt-5 border-t border-line pt-4">
@@ -559,6 +701,24 @@ export function CharactersPage() {
         subtitle={project ? `${project.title} · 已加密角色档案` : undefined}
         actions={
           <>
+            <div className="flex overflow-hidden rounded-md border border-line">
+              <button
+                type="button"
+                className={clsx('flex h-7 w-7 items-center justify-center', view === 'list' ? 'bg-ink text-white' : 'text-muted')}
+                title="列表视图"
+                onClick={() => setView('list')}
+              >
+                <List size={13} />
+              </button>
+              <button
+                type="button"
+                className={clsx('flex h-7 w-7 items-center justify-center', view === 'table' ? 'bg-ink text-white' : 'text-muted')}
+                title="表格视图"
+                onClick={() => setView('table')}
+              >
+                <Table2 size={13} />
+              </button>
+            </div>
             <EncryptedTag />
             <button className="btn" onClick={() => void addCharacter()}>
               <Plus size={14} /> 新建角色

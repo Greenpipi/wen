@@ -11,6 +11,7 @@ import {
   List,
   Quote,
   Redo2,
+  Rows3,
   Strikethrough,
   Undo2,
   Wrench,
@@ -19,9 +20,11 @@ import clsx from 'clsx';
 import { useWorkspace } from '@/features/workspace/WorkspaceContext';
 import { useAuth } from '@/features/auth/AuthContext';
 import { loadDocument } from '@/lib/db/repo';
-import { createAnnotation, createForeshadow, listAnnotationsForDocument, type DecryptedAnnotation } from '@/lib/db/library';
+import { createAnnotation, createForeshadow, listAnnotationsForDocument, listCharacters, type DecryptedAnnotation, type DecryptedCharacter } from '@/lib/db/library';
+import { buildSuggestItems, computeSuggest, SLASH_COMMANDS, type SuggestItem, type SuggestState } from '@/features/workspace/suggestions';
 import { createAnnotationExtension } from '@/features/workspace/annotationExtension';
 import { countWords, readingMinutes } from '@/lib/text/wordCount';
+import { ContinuousEditor } from '@/features/workspace/ContinuousEditor';
 import { SaveBadge } from '@/features/workspace/PageHeader';
 
 function ToolButton({
@@ -61,8 +64,15 @@ export function EditorPane() {
   const [toast, setToast] = useState<string | null>(null);
   const [selectionWords, setSelectionWords] = useState(0);
   const [showRef, setShowRef] = useState(false);
+  const [continuous, setContinuous] = useState(false);
   const [refTitle, setRefTitle] = useState('');
   const [refContent, setRefContent] = useState('');
+  const [suggest, setSuggest] = useState<SuggestState | null>(null);
+  const [characters, setCharacters] = useState<DecryptedCharacter[]>([]);
+  const charactersRef = useRef<DecryptedCharacter[]>([]);
+  charactersRef.current = characters;
+  const allDocsRef = useRef(docs);
+  allDocsRef.current = docs;
   const toastTimer = useRef<number | null>(null);
   const draftRef = useRef(updateDraft);
   draftRef.current = updateDraft;
@@ -119,10 +129,12 @@ export function EditorPane() {
     },
     onUpdate: ({ editor: instance }) => {
       draftRef.current({ content: instance.getHTML() });
+      setSuggest(computeSuggest(instance, charactersRef.current, allDocsRef.current));
     },
     onSelectionUpdate: ({ editor: instance }) => {
       const { from, to } = instance.state.selection;
       setSelectionWords(from === to ? 0 : countWords(instance.state.doc.textBetween(from, to, ' ')));
+      setSuggest(computeSuggest(instance, charactersRef.current, allDocsRef.current));
     },
   });
 
@@ -171,6 +183,47 @@ export function EditorPane() {
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [showRef, key, current?.id, docs]);
+
+  useEffect(() => {
+    let active = true;
+    if (!key || !project) return;
+    (async () => {
+      const list = await listCharacters(key, project.id);
+      if (active) setCharacters(list);
+    })();
+    return () => {
+      active = false;
+    };
+  }, [key, project]);
+
+  const suggestItems = useMemo(
+    () => (suggest ? buildSuggestItems(suggest, characters, docs) : []),
+    [suggest, characters, docs],
+  );
+
+  useEffect(() => {
+    if (!suggest) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setSuggest(null);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [suggest]);
+
+  function applySuggest(item: SuggestItem) {
+    if (!editor || !suggest) return;
+    const { from, to, type } = suggest;
+    if (type === 'slash') {
+      const command = SLASH_COMMANDS.find((entry) => entry.id === item.id);
+      editor.chain().focus().deleteRange({ from, to }).run();
+      command?.run(editor);
+    } else if (type === 'mention') {
+      editor.chain().focus().insertContentAt({ from, to }, `@${item.label} `).run();
+    } else {
+      editor.chain().focus().insertContentAt({ from, to }, `[[${item.label}]]`).run();
+    }
+    setSuggest(null);
+  }
 
   if (!current) {
     return (
@@ -240,8 +293,16 @@ export function EditorPane() {
         <ToolButton title="分屏参考" active={showRef} onClick={() => setShowRef((value) => !value)}>
           <Columns2 size={15} />
         </ToolButton>
+        {(current.type === 'part' || current.type === 'chapter') && (
+          <ToolButton title="多场景连写" active={continuous} onClick={() => setContinuous((value) => !value)}>
+            <Rows3 size={15} />
+          </ToolButton>
+        )}
       </div>
 
+      {continuous && (current.type === 'part' || current.type === 'chapter') ? (
+        <ContinuousEditor rootDoc={current} />
+      ) : (
       <div className="flex min-h-0 flex-1">
         <div className="min-h-0 flex-1 overflow-y-auto">
           <div className="wen-editor mx-auto max-w-[760px] px-6 pb-40 pt-7 md:px-10">
@@ -276,6 +337,7 @@ export function EditorPane() {
           </aside>
         )}
       </div>
+      )}
 
       <div className="flex items-center justify-between border-t border-line px-4 py-1.5 text-[11px] text-faint md:px-8">
         <span className="inline-flex items-center gap-2">
@@ -291,6 +353,33 @@ export function EditorPane() {
         </span>
         <SaveBadge />
       </div>
+
+      {suggest && suggestItems.length > 0 && (
+        <div
+          className="fixed z-[70] w-[220px] overflow-hidden rounded-lg border border-line bg-surface shadow-[0_12px_32px_rgba(30,25,20,0.18)]"
+          style={{ left: suggest.x, top: Math.min(suggest.y, window.innerHeight - 260) }}
+        >
+          <div className="border-b border-line px-2.5 py-1 text-[10px] text-faint">
+            {suggest.type === 'slash' ? '插入' : suggest.type === 'mention' ? '提及角色' : '链接页面'}
+          </div>
+          <div className="max-h-[220px] overflow-y-auto p-1">
+            {suggestItems.map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                onMouseDown={(event) => {
+                  event.preventDefault();
+                  applySuggest(item);
+                }}
+                className="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-[12px] text-muted hover:bg-black/5"
+              >
+                <span className="min-w-0 flex-1 truncate">{item.label}</span>
+                <span className="shrink-0 text-[10px] text-faint">{item.hint}</span>
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
 
       {toast && (
         <div className="wen-fade fixed bottom-6 left-1/2 z-50 -translate-x-1/2 rounded-full bg-ink px-4 py-1.5 text-[12px] text-white shadow-lg">

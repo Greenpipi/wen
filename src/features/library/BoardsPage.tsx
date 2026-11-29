@@ -1,6 +1,6 @@
 import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import clsx from 'clsx';
-import { PenTool, Plus, Trash2, Users } from 'lucide-react';
+import { Clock, PenTool, Plus, Trash2, Users } from 'lucide-react';
 import { useWorkspace } from '@/features/workspace/WorkspaceContext';
 import { useAuth } from '@/features/auth/AuthContext';
 import {
@@ -16,6 +16,7 @@ import {
   type DecryptedBoard,
 } from '@/lib/db/library';
 import { EmptyState, EncryptedTag, ModuleBody, ModuleHeader } from '@/features/library/LibraryUI';
+import { TimelineView } from '@/features/library/TimelineView';
 
 const Excalidraw = lazy(async () => {
   const mod = await import('@excalidraw/excalidraw');
@@ -30,6 +31,9 @@ export function BoardsPage() {
   const [scene, setScene] = useState<BoardScene | null>(null);
   const [title, setTitle] = useState('');
   const [loadingScene, setLoadingScene] = useState(false);
+  const [view, setView] = useState<'board' | 'timeline'>('board');
+  const [characters, setCharacters] = useState<{ id: string; name: string }[]>([]);
+  const excalidrawRef = useRef<unknown>(null);
   const sceneRef = useRef<BoardScene | null>(null);
   const boardIdRef = useRef<string | null>(null);
   const timer = useRef<number | null>(null);
@@ -48,6 +52,70 @@ export function BoardsPage() {
       active = false;
     };
   }, [key, project]);
+
+  useEffect(() => {
+    let active = true;
+    if (!key || !project) return;
+    (async () => {
+      const list = await listCharacters(key, project.id);
+      if (active) setCharacters(list.map((item) => ({ id: item.id, name: item.name })));
+    })();
+    return () => {
+      active = false;
+    };
+  }, [key, project]);
+
+  async function addCharacterCard(character: { id: string; name: string }) {
+    if (!key || !selectedId || !sceneRef.current) return;
+    const api = excalidrawRef.current as {
+      getSceneElements?: () => unknown[];
+      updateScene?: (data: { elements: unknown[] }) => void;
+    } | null;
+    const existing = (api?.getSceneElements?.() ?? sceneRef.current.elements) as unknown[];
+    const index = existing.length;
+    const x = 80 + (index % 3) * 280;
+    const y = 80 + Math.floor(index / 3) * 160;
+    const uid = Date.now();
+    const skeletons = [
+      {
+        type: 'rectangle',
+        id: `card-${character.id}-${uid}`,
+        x,
+        y,
+        width: 180,
+        height: 72,
+        backgroundColor: '#ffffff',
+        strokeColor: '#2f2d2a',
+        roundness: { type: 3 },
+        strokeWidth: 2,
+        customData: { entityType: 'character', entityId: character.id },
+      },
+      {
+        type: 'text',
+        id: `label-${character.id}-${uid}`,
+        text: character.name,
+        x: x + 16,
+        y: y + 24,
+        width: 148,
+        fontSize: 16,
+        strokeColor: '#2f2d2a',
+        textAlign: 'center',
+        customData: { entityType: 'character', entityId: character.id },
+      },
+    ];
+    try {
+      const { convertToExcalidrawElements } = await import('@excalidraw/excalidraw');
+      const created = convertToExcalidrawElements(skeletons as never, { regenerateIds: false });
+      const nextElements = [...existing, ...created];
+      api?.updateScene?.({ elements: nextElements });
+      sceneRef.current = { ...sceneRef.current, elements: nextElements };
+      setScene(sceneRef.current);
+      dirtyRef.current = true;
+      await flush();
+    } catch {
+      /* ignore */
+    }
+  }
 
   async function flush() {
     if (!key || !dirtyRef.current) return;
@@ -246,6 +314,24 @@ export function BoardsPage() {
         subtitle={project ? `${project.title} · 手绘关系与时间线` : undefined}
         actions={
           <>
+            <div className="flex overflow-hidden rounded-md border border-line">
+              <button
+                type="button"
+                title="画板"
+                className={view === 'board' ? 'flex h-7 w-7 items-center justify-center bg-ink text-white' : 'flex h-7 w-7 items-center justify-center text-muted'}
+                onClick={() => setView('board')}
+              >
+                <PenTool size={13} />
+              </button>
+              <button
+                type="button"
+                title="时间线"
+                className={view === 'timeline' ? 'flex h-7 w-7 items-center justify-center bg-ink text-white' : 'flex h-7 w-7 items-center justify-center text-muted'}
+                onClick={() => setView('timeline')}
+              >
+                <Clock size={13} />
+              </button>
+            </div>
             <EncryptedTag />
             <button className="btn" onClick={() => void generateRelationsBoard()}>
               <Users size={14} /> 从角色生成
@@ -256,6 +342,9 @@ export function BoardsPage() {
           </>
         }
       />
+      {view === 'timeline' ? (
+        <TimelineView />
+      ) : (
       <div className="flex min-h-0 flex-1">
         {!list.length ? (
           <ModuleBody>
@@ -316,6 +405,23 @@ export function BoardsPage() {
                   <Trash2 size={13} />
                 </button>
               </div>
+              <div className="flex flex-wrap items-center gap-1.5 border-b border-line px-4 py-1.5">
+                <span className="text-[10px] text-faint">角色托盘</span>
+                {characters.length ? (
+                  characters.map((character) => (
+                    <button
+                      key={character.id}
+                      type="button"
+                      onClick={() => void addCharacterCard(character)}
+                      className="rounded-full border border-line bg-white px-2 py-0.5 text-[10px] text-muted hover:border-line-strong"
+                    >
+                      + {character.name}
+                    </button>
+                  ))
+                ) : (
+                  <span className="text-[10px] text-faint">先在「人物」里建立角色</span>
+                )}
+              </div>
               <div className="relative min-h-0 flex-1">
                 {loadingScene || !scene ? (
                   <div className="flex h-full items-center justify-center text-[12px] text-faint">正在解密画板…</div>
@@ -324,6 +430,9 @@ export function BoardsPage() {
                     <Excalidraw
                       key={selectedId ?? 'board'}
                       initialData={initialData as unknown as never}
+                      excalidrawAPI={(api) => {
+                        excalidrawRef.current = api;
+                      }}
                       onChange={onChange as unknown as never}
                       UIOptions={{
                         canvasActions: {
@@ -341,6 +450,7 @@ export function BoardsPage() {
           </>
         )}
       </div>
+      )}
     </div>
   );
 }
