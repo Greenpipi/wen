@@ -1,11 +1,11 @@
 import { useState } from 'react';
 import { useParams } from 'react-router-dom';
-import { Minimize2 } from 'lucide-react';
+import { Minimize2, X } from 'lucide-react';
 import { Sidebar } from '@/features/workspace/Sidebar';
 import { PageHeader } from '@/features/workspace/PageHeader';
 import { EditorPane } from '@/features/workspace/EditorPane';
 import { PropertiesPanel } from '@/features/workspace/PropertiesPanel';
-import { WorkspaceProvider } from '@/features/workspace/WorkspaceContext';
+import { WorkspaceProvider, useWorkspace } from '@/features/workspace/WorkspaceContext';
 import { CommandPalette } from '@/features/workspace/CommandPalette';
 import { MobileNav } from '@/features/workspace/MobileNav';
 import { ModulePage } from '@/features/library/ModulePage';
@@ -15,6 +15,7 @@ function WorkspaceShell({ section }: { section?: string }) {
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [propertiesOpen, setPropertiesOpen] = useState(false);
   const { settings, update } = useWritingSettings();
+  const { conflictNotice, dismissConflictNotice } = useWorkspace();
   const focus = settings.focusMode && !section;
 
   return (
@@ -46,6 +47,27 @@ function WorkspaceShell({ section }: { section?: string }) {
         )}
       </div>
       {!focus && <MobileNav section={section} onOpenSidebar={() => setSidebarOpen(true)} />}
+      {conflictNotice && (
+        <div className="absolute left-1/2 top-3 z-30 w-[min(92vw,440px)] -translate-x-1/2 rounded-xl border border-amber-300/80 bg-amber-50 px-4 py-3 text-[12px] leading-relaxed text-amber-900 shadow-lg">
+          <div className="flex items-start gap-2">
+            <div className="flex-1">
+              <p className="font-medium">云端有另一版更新，已保留为冲突副本</p>
+              <p className="mt-0.5 text-amber-800/80">
+                本机修改仍是主文档；云端那一版已另存为「{conflictNotice.titles.slice(0, 2).join('、')}
+                {conflictNotice.titles.length > 2 ? ` 等 ${conflictNotice.titles.length} 篇` : ''}」的副本。
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={dismissConflictNotice}
+              className="shrink-0 rounded-md p-1 text-amber-700 hover:bg-amber-100"
+              aria-label="关闭提示"
+            >
+              <X size={14} />
+            </button>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

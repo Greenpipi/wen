@@ -30,6 +30,7 @@ import { getVersionContent, recordWritingLog, snapshotDocument } from '@/lib/db/
 import { ideasKey } from '@/lib/crypto';
 import { countWords } from '@/lib/text/wordCount';
 import { pullProjectDocuments, pullProjectLibrary, pullProjects, pushDirty, schedulePush } from '@/lib/sync';
+import { preserveRemoteConflicts, type ConflictResult } from '@/lib/sync/conflicts';
 import { useAuth } from '@/features/auth/AuthContext';
 import { useVault } from '@/features/auth/VaultContext';
 
@@ -60,6 +61,8 @@ interface WorkspaceValue {
   markSyncing: () => void;
   docRevision: number;
   restoreDocVersion: (versionId: string) => Promise<void>;
+  conflictNotice: ConflictResult | null;
+  dismissConflictNotice: () => void;
 }
 
 const WorkspaceContext = createContext<WorkspaceValue | null>(null);
@@ -98,11 +101,14 @@ export function WorkspaceProvider({
   const [key, setKey] = useState<CryptoKey | null>(null);
   const [ideaKey, setIdeaKey] = useState<CryptoKey | null>(null);
   const [docRevision, setDocRevision] = useState(0);
+  const [conflictNotice, setConflictNotice] = useState<ConflictResult | null>(null);
 
   const keyRef = useRef<CryptoKey | null>(null);
   const draftRef = useRef<{ content: string; meta: DocMeta } | null>(null);
   const docIdRef = useRef<string | null>(null);
   const timerRef = useRef<number | null>(null);
+  const lastConflictCheckRef = useRef(0);
+  const reloadDocsRef = useRef<(() => Promise<void>) | null>(null);
   const savedWordsRef = useRef(0);
   const savedSignatureRef = useRef<string | null>(null);
   const lastSnapshotRef = useRef<Map<string, number>>(new Map());
@@ -164,6 +170,20 @@ export function WorkspaceProvider({
       }
       if (hasCloud) {
         setSaveState('syncing');
+        // 保存前先看远端是否被另一台设备改过：有则把云端版本留成冲突副本，本地修改继续作为主文档
+        const now = Date.now();
+        if (now - lastConflictCheckRef.current > 90_000) {
+          lastConflictCheckRef.current = now;
+          try {
+            const conflicts = await preserveRemoteConflicts(projKey, ownerId, projectId);
+            if (conflicts.count > 0) {
+              setConflictNotice(conflicts);
+              await reloadDocsRef.current?.();
+            }
+          } catch {
+            // 冲突检测失败不阻断正常保存
+          }
+        }
         schedulePush(ownerId, () => setSaveState('synced'));
       } else {
         setSaveState('saved');
@@ -227,6 +247,7 @@ export function WorkspaceProvider({
     const list = await listDocumentRows(projectId);
     hydrateTitles(list);
   }, [projectId, hydrateTitles]);
+  reloadDocsRef.current = reloadDocs;
 
   // 初始化项目与文档
   useEffect(() => {
@@ -267,6 +288,9 @@ export function WorkspaceProvider({
               await pullProjects(ownerId);
               await pullProjectDocuments(ownerId, projectId);
               await pullProjectLibrary(ownerId, projectId);
+              // 打开作品时先处理多端冲突，再补推离线修改，避免静默覆盖云端
+              const conflicts = await preserveRemoteConflicts(projKey, ownerId, projectId).catch(() => null);
+              if (conflicts && conflicts.count > 0 && active) setConflictNotice(conflicts);
               // 打开作品时把上次离线/未完成的修改补推一次
               await pushDirty(ownerId);
               if (!active) return;
@@ -551,6 +575,7 @@ export function WorkspaceProvider({
   );
 
   const selectDoc = useCallback((id: string) => navigateRef.current(`/p/${projectId}/d/${id}`), [projectId]);
+  const dismissConflictNotice = useCallback(() => setConflictNotice(null), []);
   const markSyncing = useCallback(() => {
     if (!hasCloud) return;
     setSaveState('syncing');
@@ -585,6 +610,8 @@ export function WorkspaceProvider({
       markSyncing,
       docRevision,
       restoreDocVersion,
+      conflictNotice,
+      dismissConflictNotice,
     }),
     [
       project,
@@ -611,6 +638,8 @@ export function WorkspaceProvider({
       markSyncing,
       docRevision,
       restoreDocVersion,
+      conflictNotice,
+      dismissConflictNotice,
     ],
   );
 

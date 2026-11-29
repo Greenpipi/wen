@@ -307,10 +307,10 @@ export async function pullProjectDocuments(ownerId: string, projectId: string): 
   for (const remote of data) {
     const local = await db.documents.get(remote.id);
     if (!local) {
-      await db.documents.put({ ...remote, dirty: 0 } as LocalDocument);
+      await db.documents.put({ ...remote, dirty: 0, base_updated_at: remote.updated_at } as LocalDocument);
       changed += 1;
     } else if (local.dirty === 0 && remote.updated_at >= local.updated_at) {
-      await db.documents.put({ ...local, ...remote, dirty: 0 } as LocalDocument);
+      await db.documents.put({ ...local, ...remote, dirty: 0, base_updated_at: remote.updated_at } as LocalDocument);
       changed += 1;
     }
   }
@@ -404,7 +404,7 @@ export async function pushDirty(ownerId: string): Promise<number> {
   if (documents.length) {
     const { error } = await supabase.from('documents').upsert(documents.map(documentPayload));
     if (error) throw new Error(error.message);
-    await db.documents.bulkPut(documents.map((row) => ({ ...row, dirty: 0 })));
+    await db.documents.bulkPut(documents.map((row) => ({ ...row, dirty: 0, base_updated_at: row.updated_at })));
     pushed += documents.length;
   }
 

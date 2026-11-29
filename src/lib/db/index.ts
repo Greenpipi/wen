@@ -35,6 +35,8 @@ export interface LocalDocument {
   updated_at: string;
   deleted_at: string | null;
   dirty: 0 | 1;
+  /** 上次成功同步时云端对应的 updated_at；用于识别另一端已更新 */
+  base_updated_at?: string;
 }
 
 export interface LocalCharacter {
