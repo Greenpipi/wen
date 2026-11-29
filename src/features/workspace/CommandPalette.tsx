@@ -11,6 +11,7 @@ import {
   PenTool,
   Plus,
   Search,
+  ShieldCheck,
   Sun,
   Users,
   Wrench,
@@ -68,6 +69,7 @@ export function CommandPalette() {
       { key: 'extras', label: '番外', icon: <BookOpen size={14} /> },
       { key: 'checks', label: '体检', icon: <ListChecks size={14} /> },
       { key: 'io', label: '导入导出', icon: <Download size={14} /> },
+      { key: 'account', label: '账号与安全', icon: <ShieldCheck size={14} /> },
     ];
     const list: Command[] = modules.map((item) => ({
       id: `module-${item.key}`,

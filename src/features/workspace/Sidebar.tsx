@@ -19,6 +19,7 @@ import {
   Pencil,
   Plus,
   Search,
+  ShieldCheck,
   Sun,
   Trash2,
   Users,
@@ -69,6 +70,7 @@ const NAV_GROUPS = [
       { icon: PenTool, label: '画板', key: 'boards' },
       { icon: BookOpen, label: '番外', key: 'extras' },
       { icon: Download, label: '导入导出', key: 'io' },
+      { icon: ShieldCheck, label: '账号与安全', key: 'account' },
     ],
   },
 ] as const;

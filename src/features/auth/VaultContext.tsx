@@ -13,7 +13,12 @@ import {
   b64encode,
   clearKeyCache,
   createVault,
+  decryptText,
+  encryptText,
+  ideasKey,
   projectKey,
+  rewrapRecovery,
+  rewrapWithPassphrase,
   unlockVault,
   unlockWithRecovery,
   type KeyMaterial,
@@ -36,6 +41,9 @@ interface VaultContextValue {
   unlockRecovery: (code: string) => Promise<void>;
   lock: () => void;
   acknowledgeRecovery: () => void;
+  changePassphrase: (currentPass: string, nextPass: string) => Promise<void>;
+  regenerateRecovery: () => Promise<string>;
+  readRecoveryCode: () => Promise<string | null>;
   getProjectKey: (projectId: string) => Promise<CryptoKey>;
   clearError: () => void;
 }
@@ -74,6 +82,20 @@ function writeRemembered(ownerId: string, mk: Uint8Array): void {
 
 function clearRemembered(ownerId: string): void {
   localStorage.removeItem(rememberKey(ownerId));
+}
+
+function recoveryStoreKey(ownerId: string): string {
+  return `wen.recovery.${ownerId}`;
+}
+
+/** 把恢复码用主密钥加密后缓存到本机，方便下次解锁后再次查看；锁定后不可读 */
+async function saveRecoveryLocal(ownerId: string, mk: Uint8Array, code: string): Promise<void> {
+  try {
+    const cipher = await encryptText(await ideasKey(mk), code, `vault:recovery:${ownerId}`);
+    localStorage.setItem(recoveryStoreKey(ownerId), cipher);
+  } catch {
+    // 缓存失败不影响恢复码本身已生效
+  }
 }
 
 async function fetchRemoteKeyMaterial(ownerId: string): Promise<KeyMaterial | null> {
@@ -159,20 +181,28 @@ export function VaultProvider({ children }: { children: ReactNode }) {
     };
   }, [ownerId, session]);
 
+  const persistKeyMaterial = useCallback(
+    async (next: KeyMaterial) => {
+      await saveKeyMaterial(next);
+      if (session) await pushRemoteKeyMaterial(next);
+      setKeyMaterial(next);
+    },
+    [session],
+  );
+
   const setup = useCallback(
     async (passphrase: string) => {
       setError(null);
       const created = await createVault(passphrase, ownerId);
-      await saveKeyMaterial(created.keyMaterial);
-      if (session) await pushRemoteKeyMaterial(created.keyMaterial);
+      await persistKeyMaterial(created.keyMaterial);
+      await saveRecoveryLocal(ownerId, created.mk, created.recoveryCode);
       writeRemembered(ownerId, created.mk);
-      setKeyMaterial(created.keyMaterial);
       setMk(created.mk);
       setRecoveryCode(created.recoveryCode);
       setStatus('unlocked');
       return created.recoveryCode;
     },
-    [ownerId, session],
+    [ownerId, persistKeyMaterial],
   );
 
   const unlock = useCallback(
@@ -217,6 +247,44 @@ export function VaultProvider({ children }: { children: ReactNode }) {
   const acknowledgeRecovery = useCallback(() => setRecoveryCode(null), []);
   const clearError = useCallback(() => setError(null), []);
 
+  const changePassphrase = useCallback(
+    async (currentPass: string, nextPass: string) => {
+      if (!keyMaterial || !mk) throw new Error('保险库已锁定，请先解锁');
+      let verified: Uint8Array;
+      try {
+        verified = await unlockVault(keyMaterial, currentPass);
+      } catch {
+        throw new Error('当前口令不正确');
+      }
+      if (b64encode(verified) !== b64encode(mk)) throw new Error('当前口令不正确');
+      const next = await rewrapWithPassphrase(keyMaterial, mk, nextPass);
+      await persistKeyMaterial(next);
+      // 修改口令不改变主密钥，已记住的设备无需重新输入
+      writeRemembered(ownerId, mk);
+    },
+    [keyMaterial, mk, persistKeyMaterial, ownerId],
+  );
+
+  const regenerateRecovery = useCallback(async () => {
+    if (!keyMaterial || !mk) throw new Error('保险库已锁定，请先解锁');
+    const { keyMaterial: next, recoveryCode: code } = await rewrapRecovery(keyMaterial, mk);
+    await persistKeyMaterial(next);
+    await saveRecoveryLocal(ownerId, mk, code);
+    return code;
+  }, [keyMaterial, mk, persistKeyMaterial, ownerId]);
+
+  const readRecoveryCode = useCallback(async () => {
+    if (!mk) return null;
+    const raw = localStorage.getItem(recoveryStoreKey(ownerId));
+    if (!raw) return null;
+    try {
+      const code = await decryptText(await ideasKey(mk), raw, `vault:recovery:${ownerId}`);
+      return code || null;
+    } catch {
+      return null;
+    }
+  }, [mk, ownerId]);
+
   const getProjectKey = useCallback(
     async (projectId: string) => {
       if (!mk) throw new Error('保险库已锁定');
@@ -238,6 +306,9 @@ export function VaultProvider({ children }: { children: ReactNode }) {
       unlockRecovery,
       lock,
       acknowledgeRecovery,
+      changePassphrase,
+      regenerateRecovery,
+      readRecoveryCode,
       getProjectKey,
       clearError,
     }),
@@ -253,6 +324,9 @@ export function VaultProvider({ children }: { children: ReactNode }) {
       unlockRecovery,
       lock,
       acknowledgeRecovery,
+      changePassphrase,
+      regenerateRecovery,
+      readRecoveryCode,
       getProjectKey,
       clearError,
     ],

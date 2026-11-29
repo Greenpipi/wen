@@ -9,6 +9,7 @@ import { ImportExportPage } from '@/features/library/ImportExportPage';
 import { SearchPage } from '@/features/library/SearchPage';
 import { ExtrasPage } from '@/features/library/ExtrasPage';
 import { ChecksPage } from '@/features/library/ChecksPage';
+import { AccountPage } from '@/features/settings/AccountPage';
 
 export function ModulePage({ section }: { section: string }) {
   switch (section) {
@@ -34,6 +35,8 @@ export function ModulePage({ section }: { section: string }) {
       return <SearchPage />;
     case 'io':
       return <ImportExportPage />;
+    case 'account':
+      return <AccountPage />;
     default:
       return <TodayPage />;
   }

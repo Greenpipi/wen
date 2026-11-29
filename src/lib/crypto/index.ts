@@ -149,6 +149,43 @@ export async function unlockVault(keyMaterial: KeyMaterial, passphrase: string):
   return aesUnwrap(kek, keyMaterial.wrapped_mk);
 }
 
+/** 用当前主密钥重新包裹新口令，返回更新后的密钥资料（不改变恢复码） */
+export async function rewrapWithPassphrase(
+  keyMaterial: KeyMaterial,
+  mk: Uint8Array,
+  passphrase: string,
+): Promise<KeyMaterial> {
+  const salt = randomBytes(16);
+  const kek = await deriveKek(passphrase, salt, DEFAULT_KDF);
+  const wrapped_mk = await aesWrap(kek, mk);
+  return {
+    ...keyMaterial,
+    kdf_salt: b64encode(salt),
+    wrapped_mk,
+    updated_at: new Date().toISOString(),
+  };
+}
+
+/** 用当前主密钥重新生成恢复码，返回新的密钥资料与恢复码 */
+export async function rewrapRecovery(
+  keyMaterial: KeyMaterial,
+  mk: Uint8Array,
+): Promise<{ keyMaterial: KeyMaterial; recoveryCode: string }> {
+  const recoverySalt = randomBytes(16);
+  const recoveryCode = generateRecoveryCode();
+  const recoveryKek = await deriveKek(normalizeRecoveryCode(recoveryCode), recoverySalt, DEFAULT_KDF);
+  const recovery_wrapped_mk = await aesWrap(recoveryKek, mk);
+  return {
+    keyMaterial: {
+      ...keyMaterial,
+      kdf_params: { ...keyMaterial.kdf_params, recoverySalt: b64encode(recoverySalt) },
+      recovery_wrapped_mk,
+      updated_at: new Date().toISOString(),
+    },
+    recoveryCode,
+  };
+}
+
 export async function unlockWithRecovery(keyMaterial: KeyMaterial, code: string): Promise<Uint8Array> {
   if (!keyMaterial.recovery_wrapped_mk) throw new Error('该账户没有恢复码');
   const { m, t, p } = keyMaterial.kdf_params;
