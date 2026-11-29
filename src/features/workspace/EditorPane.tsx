@@ -268,7 +268,7 @@ export function EditorPane() {
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <div className="flex items-center gap-0.5 border-b border-line px-4 py-1.5 md:px-8">
+      <div className="flex items-center gap-0.5 overflow-x-auto border-b border-line px-4 py-1.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden md:px-8">
         <ToolButton title="粗体" active={editor?.isActive('bold')} onClick={() => editor?.chain().focus().toggleBold().run()}>
           <Bold size={15} />
         </ToolButton>

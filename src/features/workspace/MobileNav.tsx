@@ -22,7 +22,7 @@ export function MobileNav({
   ];
 
   return (
-    <nav className="flex shrink-0 items-stretch border-t border-line bg-surface md:hidden">
+    <nav className="flex shrink-0 items-stretch border-t border-line bg-surface pb-[env(safe-area-inset-bottom)] md:hidden">
       {items.map((item) => {
         const active = item.key === 'edit' ? !section : section === item.key;
         const Icon = item.icon;

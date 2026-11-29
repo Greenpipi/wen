@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { formatDistanceToNow } from 'date-fns';
 import { zhCN } from 'date-fns/locale';
-import { ChevronRight, Menu } from 'lucide-react';
+import { ChevronRight, Menu, SlidersHorizontal } from 'lucide-react';
 import { useWorkspace } from '@/features/workspace/WorkspaceContext';
 import { SettingsPopover } from '@/features/settings/SettingsPopover';
 
@@ -32,7 +32,13 @@ export function SaveBadge() {
   );
 }
 
-export function PageHeader({ onOpenSidebar }: { onOpenSidebar: () => void }) {
+export function PageHeader({
+  onOpenSidebar,
+  onOpenProperties,
+}: {
+  onOpenSidebar: () => void;
+  onOpenProperties?: () => void;
+}) {
   const { project, current, docs, renameDoc } = useWorkspace();
   const [title, setTitle] = useState('');
 
@@ -77,7 +83,19 @@ export function PageHeader({ onOpenSidebar }: { onOpenSidebar: () => void }) {
             </>
           )}
         </div>
-        <SaveBadge />
+        <span className="hidden sm:inline-flex">
+          <SaveBadge />
+        </span>
+        {current && (
+          <button
+            type="button"
+            title="场景属性"
+            className="rounded p-1 text-muted hover:bg-[#f2f0ec] lg:hidden"
+            onClick={onOpenProperties}
+          >
+            <SlidersHorizontal size={16} />
+          </button>
+        )}
         <SettingsPopover />
       </div>
 

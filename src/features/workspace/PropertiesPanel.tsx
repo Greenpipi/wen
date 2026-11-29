@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { format } from 'date-fns';
-import { Lock, Wrench, Anchor } from 'lucide-react';
+import { Lock, Wrench, Anchor, X } from 'lucide-react';
 import { useWorkspace } from '@/features/workspace/WorkspaceContext';
 import { listAnnotationsForDocument, listCharacters, listForeshadows, listLocations, type DecryptedCharacter, type DecryptedLocation } from '@/lib/db/library';
 import type { DocMeta } from '@/lib/db/repo';
@@ -33,7 +33,13 @@ function Field({ label, children }: { label: string; children: React.ReactNode }
   );
 }
 
-export function PropertiesPanel() {
+export function PropertiesPanel({
+  mobileOpen = false,
+  onClose,
+}: {
+  mobileOpen?: boolean;
+  onClose?: () => void;
+}) {
   const { current, updateDraft, key, project, docs, selectDoc } = useWorkspace();
   const [patchCount, setPatchCount] = useState(0);
   const [foreshadowCount, setForeshadowCount] = useState(0);
@@ -100,13 +106,23 @@ export function PropertiesPanel() {
 
   const statusColor = STATUS_COLOR[meta.status ?? ''] ?? '#b3ada3';
 
-  return (
-    <aside className="hidden w-[288px] shrink-0 overflow-y-auto border-l border-line bg-[#fbfaf8] lg:block">
+  const body = (
+    <>
       <div className="flex items-center justify-between border-b border-line px-4 py-3">
         <span className="text-[12px] font-medium text-ink">属性</span>
-        <span className="inline-flex items-center gap-1 text-[10px] text-faint">
-          <Lock size={10} /> 已加密
-        </span>
+        <div className="flex items-center gap-1.5">
+          <span className="inline-flex items-center gap-1 text-[10px] text-faint">
+            <Lock size={10} /> 已加密
+          </span>
+          <button
+            type="button"
+            title="关闭属性"
+            className="rounded p-0.5 text-faint hover:bg-black/5 lg:hidden"
+            onClick={onClose}
+          >
+            <X size={14} />
+          </button>
+        </div>
       </div>
 
       <div className="px-4 py-4">
@@ -304,6 +320,24 @@ export function PropertiesPanel() {
           </div>
         </div>
       </div>
-    </aside>
+    </>
+  );
+
+  return (
+    <>
+      <aside className="hidden w-[288px] shrink-0 overflow-y-auto border-l border-line bg-[#fbfaf8] lg:block">
+        {body}
+      </aside>
+      {mobileOpen && (
+        <div className="fixed inset-0 z-[55] bg-black/25 lg:hidden" onClick={onClose}>
+          <aside
+            className="absolute inset-y-0 right-0 w-[88%] max-w-[340px] overflow-y-auto bg-[#fbfaf8] shadow-2xl"
+            onClick={(event) => event.stopPropagation()}
+          >
+            {body}
+          </aside>
+        </div>
+      )}
+    </>
   );
 }

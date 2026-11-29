@@ -13,6 +13,7 @@ import { useWritingSettings } from '@/features/settings/WritingSettings';
 
 function WorkspaceShell({ section }: { section?: string }) {
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [propertiesOpen, setPropertiesOpen] = useState(false);
   const { settings, update } = useWritingSettings();
   const focus = settings.focusMode && !section;
 
@@ -35,10 +36,10 @@ function WorkspaceShell({ section }: { section?: string }) {
             </>
           ) : (
             <>
-              {!focus && <PageHeader onOpenSidebar={() => setSidebarOpen(true)} />}
+              {!focus && <PageHeader onOpenSidebar={() => setSidebarOpen(true)} onOpenProperties={() => setPropertiesOpen(true)} />}
               <div className="flex min-h-0 flex-1">
                 <EditorPane />
-                {!focus && <PropertiesPanel />}
+                {!focus && <PropertiesPanel mobileOpen={propertiesOpen} onClose={() => setPropertiesOpen(false)} />}
               </div>
             </>
           )}

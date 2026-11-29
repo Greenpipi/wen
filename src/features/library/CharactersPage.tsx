@@ -394,8 +394,8 @@ export function CharactersPage() {
     }
 
     return (
-      <div className="flex gap-5">
-        <div className="w-[190px] shrink-0 space-y-1">
+      <div className="flex flex-col gap-4 md:flex-row md:gap-5">
+        <div className="flex gap-1 overflow-x-auto pb-1 md:w-[190px] md:shrink-0 md:flex-col md:space-y-1 md:overflow-visible md:pb-0">
           {list.map((item) => (
             <button
               key={item.id}
@@ -406,13 +406,13 @@ export function CharactersPage() {
                 setSelectedId(item.id);
               }}
               className={clsx(
-                'flex w-full items-center gap-2 rounded-md px-2.5 py-2 text-left text-[13px] transition-colors',
+                'flex shrink-0 items-center gap-2 rounded-md px-2.5 py-2 text-left text-[13px] transition-colors md:w-full',
                 selectedId === item.id ? 'bg-[#ece9e3] font-medium text-ink' : 'text-muted hover:bg-[#f2f0ec]',
               )}
             >
               <UserRound size={13} className="shrink-0 text-[#8a8378]" />
-              <span className="min-w-0 flex-1 truncate">{item.name}</span>
-              {item.profile.role && <span className="shrink-0 text-[10px] text-faint">{item.profile.role}</span>}
+              <span className="min-w-0 truncate whitespace-nowrap md:flex-1">{item.name}</span>
+              {item.profile.role && <span className="hidden shrink-0 text-[10px] text-faint md:inline">{item.profile.role}</span>}
             </button>
           ))}
         </div>

@@ -353,7 +353,7 @@ export function BoardsPage() {
       {view === 'timeline' ? (
         <TimelineView />
       ) : (
-      <div className="flex min-h-0 flex-1">
+      <div className="flex min-h-0 flex-1 flex-col md:flex-row">
         {!list.length ? (
           <ModuleBody>
             <EmptyState
@@ -374,7 +374,7 @@ export function BoardsPage() {
           </ModuleBody>
         ) : (
           <>
-            <div className="w-[168px] shrink-0 space-y-1 border-r border-line p-2">
+            <div className="flex shrink-0 gap-1 overflow-x-auto border-b border-line p-2 md:w-[168px] md:flex-col md:space-y-1 md:overflow-y-auto md:border-b-0 md:border-r">
               {list.map((item) => (
                 <button
                   key={item.id}
@@ -385,12 +385,12 @@ export function BoardsPage() {
                     setSelectedId(item.id);
                   }}
                   className={clsx(
-                    'flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-[12px] transition-colors',
+                    'flex shrink-0 items-center gap-2 rounded-md px-2 py-1.5 text-left text-[12px] transition-colors md:w-full',
                     selectedId === item.id ? 'bg-[#ece9e3] font-medium text-ink' : 'text-muted hover:bg-[#f2f0ec]',
                   )}
                 >
                   <PenTool size={12} className="shrink-0 text-[#8a8378]" />
-                  <span className="min-w-0 flex-1 truncate">{item.title}</span>
+                  <span className="min-w-0 truncate whitespace-nowrap md:flex-1">{item.title}</span>
                 </button>
               ))}
             </div>

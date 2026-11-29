@@ -12,12 +12,12 @@ export function ModuleHeader({
   actions?: ReactNode;
 }) {
   return (
-    <header className="flex shrink-0 items-end justify-between gap-4 border-b border-line pb-4 pl-16 pr-6 pt-5 md:px-10">
+    <header className="flex shrink-0 items-end justify-between gap-2 border-b border-line pb-4 pl-16 pr-4 pt-5 md:gap-4 md:px-10">
       <div className="min-w-0">
         {subtitle && <div className="mb-1 truncate text-[11px] text-faint">{subtitle}</div>}
-        <h1 className="font-serif text-[24px] leading-tight text-ink">{title}</h1>
+        <h1 className="truncate font-serif text-[20px] leading-tight text-ink md:text-[24px]">{title}</h1>
       </div>
-      <div className="flex shrink-0 items-center gap-2">{actions}</div>
+      <div className="flex shrink-0 flex-wrap items-center justify-end gap-1.5 md:gap-2">{actions}</div>
     </header>
   );
 }
@@ -55,7 +55,7 @@ export function EmptyState({
 
 export function EncryptedTag() {
   return (
-    <span className="inline-flex items-center gap-1 text-[10px] text-faint">
+    <span className="hidden items-center gap-1 text-[10px] text-faint sm:inline-flex">
       <Lock size={10} /> 已加密
     </span>
   );
