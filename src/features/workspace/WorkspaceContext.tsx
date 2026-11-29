@@ -349,6 +349,8 @@ export function WorkspaceProvider({
       setCurrent(loaded);
       titleCacheRef.current.set(loaded.id, loaded.title);
       setDocs((prev) => prev.map((doc) => (doc.id === loaded.id ? { ...doc, title: loaded.title } : doc)));
+      // 记住最后打开的场景，App 被系统回收后重开也能回到这里
+      localStorage.setItem(`wen.last-doc.${projectId}`, loaded.id);
       docIdRef.current = loaded.id;
       draftRef.current = { content: loaded.content, meta: loaded.meta };
       savedSignatureRef.current = `${loaded.id}:${loaded.content}:${JSON.stringify(loaded.meta)}`;
@@ -360,10 +362,12 @@ export function WorkspaceProvider({
     };
   }, [docId, loading]);
 
-  // 没有指定文档时自动选中第一个场景
+  // 没有指定文档时自动选中上次打开的场景，其次才是第一个场景
   useEffect(() => {
     if (!enableAutoSelect || loading || docId || !docs.length) return;
-    const first = docs.find((doc) => doc.type === 'scene') ?? docs[0];
+    const lastDocId = localStorage.getItem(`wen.last-doc.${projectId}`);
+    const lastDoc = lastDocId ? docs.find((doc) => doc.id === lastDocId) : undefined;
+    const first = lastDoc ?? docs.find((doc) => doc.type === 'scene') ?? docs[0];
     navigateRef.current(`/p/${projectId}/d/${first.id}`, { replace: true });
   }, [enableAutoSelect, loading, docId, docs, projectId]);
 

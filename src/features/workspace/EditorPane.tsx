@@ -116,7 +116,10 @@ export function EditorPane() {
   const annotationExtension = useMemo(() => createAnnotationExtension(() => annRef.current), []);
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const anchorRef = useRef<Map<string, EditorAnchor>>(new Map());
-  const lastStoreRef = useRef(0);
+  const lastStoredRef = useRef('');
+  const restoreUntilRef = useRef(0);
+  const saveTimerRef = useRef<number | null>(null);
+  const schedulePersistRef = useRef<() => void>(() => {});
   const currentIdRef = useRef<string | null>(null);
   currentIdRef.current = current?.id ?? null;
 
@@ -201,6 +204,8 @@ export function EditorPane() {
       const { from, to } = instance.state.selection;
       setSelectionWords(from === to ? 0 : countWords(instance.state.doc.textBetween(from, to, ' ')));
       setSuggest(computeSuggest(instance, charactersRef.current, allDocsRef.current));
+      // 光标移动（输入、点击）也是“上次编辑位置”，顺手记下来
+      schedulePersistRef.current();
     },
   });
 
@@ -223,14 +228,55 @@ export function EditorPane() {
         to: selection?.to ?? 1,
       };
       anchorRef.current.set(id, anchor);
+      const serialized = `${id}|${JSON.stringify(anchor)}`;
+      if (serialized === lastStoredRef.current) return;
+      lastStoredRef.current = serialized;
       storeAnchor(id, anchor);
     },
     [editor],
   );
 
+  const persistCurrent = useCallback(() => {
+    const id = currentIdRef.current;
+    if (id) persistAnchor(id);
+  }, [persistAnchor]);
+
+  // 输入和滚动都会改变“上次位置”，用防抖持续落盘。
+  // iOS 独立 PWA 被系统挂起/回收时不会触发 pagehide，只能靠持续保存兜底。
+  const schedulePersist = useCallback(() => {
+    if (saveTimerRef.current) window.clearTimeout(saveTimerRef.current);
+    saveTimerRef.current = window.setTimeout(() => {
+      saveTimerRef.current = null;
+      persistCurrent();
+    }, 250);
+  }, [persistCurrent]);
+  schedulePersistRef.current = schedulePersist;
+
+  // iOS 恢复页面时可能晚一拍才把滚动容器归零，所以多补几次；
+  // 只有容器被系统重置到顶部时才补，避免打断用户回来后的主动滚动。
+  const restoreAnchor = useCallback(
+    (id: string, immediate = false) => {
+      const anchor = readAnchor(id);
+      if (!anchor) return;
+      restoreUntilRef.current = Date.now() + 700;
+      const apply = (force: boolean) => {
+        const el = scrollRef.current;
+        if (!el) return;
+        if (!force && !(anchor.scrollTop > 0 && el.scrollTop === 0)) return;
+        el.scrollTop = anchor.scrollTop;
+      };
+      window.requestAnimationFrame(() => apply(immediate));
+      window.setTimeout(() => apply(false), 80);
+      window.setTimeout(() => apply(false), 300);
+      window.setTimeout(() => apply(false), 700);
+    },
+    [readAnchor],
+  );
+
   useEffect(() => {
     if (!editor || !current) return;
-    const anchor = readAnchor(current.id);
+    const docId = current.id;
+    const anchor = readAnchor(docId);
     editor.commands.setContent(current.content || '', false);
     if (anchor) {
       // 回到上次离开时的光标与滚动位置，而不是每次都跳到末尾
@@ -239,38 +285,25 @@ export function EditorPane() {
       const to = Math.min(Math.max(from, anchor.to), max);
       editor.commands.setTextSelection({ from, to });
       editor.commands.focus();
-      window.requestAnimationFrame(() => {
-        if (scrollRef.current) scrollRef.current.scrollTop = anchor.scrollTop;
-      });
+      restoreAnchor(docId, true);
     } else {
       editor.commands.focus('end');
     }
+    // 把打开后的位置也存下来：iOS 可能在没有任何事件的情况下直接回收进程
+    schedulePersist();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [current?.id, docRevision, editor]);
 
-  // 滚动时记录位置（节流写盘），切后台或换文档时再补写一次
   useEffect(() => {
     const el = scrollRef.current;
     if (!el || !current) return;
     let frame = 0;
     const onScroll = () => {
+      if (Date.now() < restoreUntilRef.current) return;
       if (frame) return;
       frame = window.requestAnimationFrame(() => {
         frame = 0;
-        const id = currentIdRef.current;
-        if (!id) return;
-        const prev = anchorRef.current.get(id);
-        const anchor: EditorAnchor = {
-          scrollTop: el.scrollTop,
-          from: prev?.from ?? 1,
-          to: prev?.to ?? 1,
-        };
-        anchorRef.current.set(id, anchor);
-        // 兜底节流写盘：进程被系统直接回收、来不及触发 pagehide 时也能恢复
-        if (Date.now() - lastStoreRef.current > 800) {
-          lastStoreRef.current = Date.now();
-          storeAnchor(id, anchor);
-        }
+        schedulePersistRef.current();
       });
     };
     el.addEventListener('scroll', onScroll, { passive: true });
@@ -280,7 +313,16 @@ export function EditorPane() {
     };
   }, [current?.id]);
 
-  // 应用/网页切走时保存，切回来或从缓存恢复时滚回原来的位置
+  // 定时兜底：只打字不滚动时，也能在 App 被直接回收后恢复光标位置
+  useEffect(() => {
+    if (!current) return;
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === 'visible') persistCurrent();
+    }, 3000);
+    return () => window.clearInterval(timer);
+  }, [current?.id, persistCurrent]);
+
+  // 切走时保存、切回时恢复；iOS 有时不派发 pagehide，用 blur/focus 兜底
   useEffect(() => {
     const save = () => {
       const id = currentIdRef.current;
@@ -288,13 +330,7 @@ export function EditorPane() {
     };
     const restore = () => {
       const id = currentIdRef.current;
-      const el = scrollRef.current;
-      if (!id || !el) return;
-      const anchor = readAnchor(id);
-      if (!anchor) return;
-      window.requestAnimationFrame(() => {
-        if (scrollRef.current) scrollRef.current.scrollTop = anchor.scrollTop;
-      });
+      if (id) restoreAnchor(id);
     };
     const onVisibility = () => {
       if (document.visibilityState === 'hidden') save();
@@ -302,15 +338,19 @@ export function EditorPane() {
     };
     window.addEventListener('pagehide', save);
     window.addEventListener('pageshow', restore);
+    window.addEventListener('blur', save);
+    window.addEventListener('focus', restore);
     document.addEventListener('visibilitychange', onVisibility);
     const id = current?.id;
     return () => {
       if (id) persistAnchor(id);
       window.removeEventListener('pagehide', save);
       window.removeEventListener('pageshow', restore);
+      window.removeEventListener('blur', save);
+      window.removeEventListener('focus', restore);
       document.removeEventListener('visibilitychange', onVisibility);
     };
-  }, [current?.id, persistAnchor, readAnchor]);
+  }, [current?.id, persistAnchor, restoreAnchor]);
 
   // 加载当前文档的注释并刷新内联标记
   useEffect(() => {
