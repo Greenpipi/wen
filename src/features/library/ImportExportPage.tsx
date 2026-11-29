@@ -64,11 +64,34 @@ export function ImportExportPage() {
   async function collectChapters(): Promise<ExportChapter[]> {
     if (!key) return [];
     await ensureDocsTitles(exportable.map((doc) => doc.id));
+    const chapterIds = new Set(exportable.filter((doc) => doc.type === 'chapter').map((doc) => doc.id));
+    const scenesByChapter = new Map<string, typeof exportable>();
+    for (const doc of exportable) {
+      if (doc.type !== 'scene' || !doc.parentId || !chapterIds.has(doc.parentId)) continue;
+      const list = scenesByChapter.get(doc.parentId) ?? [];
+      list.push(doc);
+      scenesByChapter.set(doc.parentId, list);
+    }
+    for (const list of scenesByChapter.values()) {
+      list.sort((a, b) => a.sortOrder - b.sortOrder);
+    }
+
     const chapters: ExportChapter[] = [];
     for (const doc of exportable) {
       if (doc.type === 'part') continue;
+      // 章下的场景并入本章正文，不再单独作为章节导出
+      if (doc.type === 'scene' && doc.parentId && chapterIds.has(doc.parentId)) continue;
       const loaded = await loadDocument(key, doc.id);
-      chapters.push({ title: doc.title, content: loaded?.content ?? '', notes: loaded?.meta.notes ?? '' });
+      let content = loaded?.content ?? '';
+      if (doc.type === 'chapter') {
+        for (const scene of scenesByChapter.get(doc.id) ?? []) {
+          const sceneDoc = await loadDocument(key, scene.id);
+          const text = sceneDoc?.content?.trim();
+          if (!text) continue;
+          content = content.trim() ? `${content}\n${text}` : text;
+        }
+      }
+      chapters.push({ title: doc.title, content, notes: loaded?.meta.notes ?? '' });
     }
     return chapters;
   }
