@@ -59,7 +59,7 @@ function typeIcon(type: DecryptedDocument['type']) {
 }
 
 export function Sidebar({ mobileOpen, onClose }: SidebarProps) {
-  const { project, projects, docs, current, addDoc, removeDoc, renameDoc, switchProject, selectDoc, loading } = useWorkspace();
+  const { project, projects, docs, current, addDoc, removeDoc, renameDoc, switchProject, selectDoc, loading, ensureDocsTitles } = useWorkspace();
   const { ownerId, session, signOut, leaveLocalMode, localMode } = useAuth();
   const { mk, lock } = useVault();
   const navigate = useNavigate();
@@ -71,6 +71,7 @@ export function Sidebar({ mobileOpen, onClose }: SidebarProps) {
   const [switcherOpen, setSwitcherOpen] = useState(false);
   const [newProject, setNewProject] = useState(false);
   const [projectTitle, setProjectTitle] = useState('');
+  const [visibleCount, setVisibleCount] = useState(50);
   const switcherRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
@@ -105,6 +106,27 @@ export function Sidebar({ mobileOpen, onClose }: SidebarProps) {
     return map;
   }, [docs]);
 
+  // 目录按 50 条一页展示，只解密当前可见条目的标题
+  const flatRows = useMemo(() => {
+    const rows: { doc: DecryptedDocument; depth: number }[] = [];
+    const walk = (parentId: string | null, depth: number) => {
+      for (const doc of childrenMap.get(parentId) ?? []) {
+        rows.push({ doc, depth });
+        if (!collapsed.has(doc.id)) walk(doc.id, depth + 1);
+      }
+    };
+    walk(null, 0);
+    return rows;
+  }, [childrenMap, collapsed]);
+
+  useEffect(() => {
+    setVisibleCount(50);
+  }, [project?.id]);
+
+  useEffect(() => {
+    void ensureDocsTitles(flatRows.slice(0, visibleCount).map((row) => row.doc.id));
+  }, [flatRows, visibleCount, ensureDocsTitles]);
+
   function startRename(doc: DecryptedDocument) {
     setEditingId(doc.id);
     setEditValue(doc.title);
@@ -137,98 +159,95 @@ export function Sidebar({ mobileOpen, onClose }: SidebarProps) {
     });
   }
 
-  function renderRows(parentId: string | null, depth: number): React.ReactNode[] {
-    const list = childrenMap.get(parentId) ?? [];
-    return list.flatMap((doc) => {
-      const hasChildren = (childrenMap.get(doc.id)?.length ?? 0) > 0;
-      const isOpen = !collapsed.has(doc.id);
-      const isEditing = editingId === doc.id;
-      const rows: React.ReactNode[] = [
-        <div
-          key={doc.id}
-          className="binder-row group"
-          data-active={current?.id === doc.id}
-          data-type={doc.type}
-          style={{ paddingLeft: 8 + depth * 14 }}
-          onClick={() => {
-            if (!isEditing) selectDoc(doc.id);
-          }}
-        >
-          {hasChildren ? (
-            <button
-              type="button"
-              className="flex h-4 w-4 shrink-0 items-center justify-center rounded hover:bg-black/5"
-              onClick={(event) => {
-                event.stopPropagation();
-                toggle(doc.id);
-              }}
-            >
-              {isOpen ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
-            </button>
-          ) : (
-            <span className="w-4 shrink-0" />
-          )}
-          {typeIcon(doc.type)}
-          {isEditing ? (
-            <input
-              autoFocus
-              className="min-w-0 flex-1 rounded border border-line bg-white px-1 py-0.5 text-[13px] outline-none"
-              value={editValue}
-              onChange={(event) => setEditValue(event.target.value)}
-              onBlur={commitRename}
-              onKeyDown={(event) => {
-                if (event.key === 'Enter') void commitRename();
-                if (event.key === 'Escape') setEditingId(null);
-              }}
-              onClick={(event) => event.stopPropagation()}
-            />
-          ) : (
-            <span className="min-w-0 flex-1 truncate">{doc.title}</span>
-          )}
-          {!isEditing && (
-            <span className="flex items-center gap-0.5 opacity-0 transition-opacity group-hover:opacity-100">
-              {(doc.type === 'part' || doc.type === 'chapter') && (
-                <button
-                  type="button"
-                  title={doc.type === 'part' ? '新建章节' : '新建场景'}
-                  className="flex h-5 w-5 items-center justify-center rounded hover:bg-black/5"
-                  onClick={(event) => {
-                    event.stopPropagation();
-                    void addDoc(doc.id, doc.type === 'part' ? 'chapter' : 'scene');
-                  }}
-                >
-                  <Plus size={12} />
-                </button>
-              )}
+  function renderRow(doc: DecryptedDocument, depth: number) {
+    const hasChildren = (childrenMap.get(doc.id)?.length ?? 0) > 0;
+    const isOpen = !collapsed.has(doc.id);
+    const isEditing = editingId === doc.id;
+    return (
+      <div
+        key={doc.id}
+        className="binder-row group"
+        data-active={current?.id === doc.id}
+        data-type={doc.type}
+        style={{ paddingLeft: 8 + depth * 14 }}
+        onClick={() => {
+          if (isEditing) return;
+          selectDoc(doc.id);
+          onClose();
+        }}
+      >
+        {hasChildren ? (
+          <button
+            type="button"
+            className="flex h-4 w-4 shrink-0 items-center justify-center rounded hover:bg-black/5"
+            onClick={(event) => {
+              event.stopPropagation();
+              toggle(doc.id);
+            }}
+          >
+            {isOpen ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
+          </button>
+        ) : (
+          <span className="w-4 shrink-0" />
+        )}
+        {typeIcon(doc.type)}
+        {isEditing ? (
+          <input
+            autoFocus
+            className="min-w-0 flex-1 rounded border border-line bg-white px-1 py-0.5 text-[13px] outline-none"
+            value={editValue}
+            onChange={(event) => setEditValue(event.target.value)}
+            onBlur={commitRename}
+            onKeyDown={(event) => {
+              if (event.key === 'Enter') void commitRename();
+              if (event.key === 'Escape') setEditingId(null);
+            }}
+            onClick={(event) => event.stopPropagation()}
+          />
+        ) : (
+          <span className="min-w-0 flex-1 truncate">{doc.title || '读取中…'}</span>
+        )}
+        {!isEditing && (
+          <span className="flex items-center gap-0.5 opacity-0 transition-opacity group-hover:opacity-100">
+            {(doc.type === 'part' || doc.type === 'chapter') && (
               <button
                 type="button"
-                title="重命名"
+                title={doc.type === 'part' ? '新建章节' : '新建场景'}
                 className="flex h-5 w-5 items-center justify-center rounded hover:bg-black/5"
                 onClick={(event) => {
                   event.stopPropagation();
-                  startRename(doc);
+                  void addDoc(doc.id, doc.type === 'part' ? 'chapter' : 'scene');
                 }}
               >
-                <Pencil size={11} />
+                <Plus size={12} />
               </button>
-              <button
-                type="button"
-                title="删除"
-                className="flex h-5 w-5 items-center justify-center rounded text-[#9a9188] hover:bg-black/5 hover:text-danger"
-                onClick={(event) => {
-                  event.stopPropagation();
-                  if (window.confirm(`删除“${doc.title}”及其子项？`)) void removeDoc(doc.id);
-                }}
-              >
-                <Trash2 size={11} />
-              </button>
-            </span>
-          )}
-        </div>,
-      ];
-      if (hasChildren && isOpen) rows.push(...renderRows(doc.id, depth + 1));
-      return rows;
-    });
+            )}
+            <button
+              type="button"
+              title="重命名"
+              className="flex h-5 w-5 items-center justify-center rounded hover:bg-black/5"
+              onClick={(event) => {
+                event.stopPropagation();
+                startRename(doc);
+              }}
+            >
+              <Pencil size={11} />
+            </button>
+            <button
+              type="button"
+              title="删除"
+              className="flex h-5 w-5 items-center justify-center rounded text-[#9a9188] hover:bg-black/5 hover:text-danger"
+              onClick={(event) => {
+                event.stopPropagation();
+                if (window.confirm(`删除“${doc.title || '这一项'}”及其子项？`)) void removeDoc(doc.id);
+              }}
+            >
+              <Trash2 size={11} />
+            </button>
+          </span>
+        )}
+      </div>
+    );
   }
 
   return (
@@ -327,7 +346,7 @@ export function Sidebar({ mobileOpen, onClose }: SidebarProps) {
           </div>
           <div className="max-h-[44vh] overflow-y-auto pb-1">
             {loading ? (
-              <div className="px-2 py-2 text-[12px] text-faint">正在解密目录…</div>
+              <div className="px-2 py-2 text-[12px] text-faint">正在加载目录…</div>
             ) : docs.length === 0 ? (
               <div className="px-2 py-3 text-[12px] leading-5 text-faint">
                 还没有内容。
@@ -336,7 +355,18 @@ export function Sidebar({ mobileOpen, onClose }: SidebarProps) {
                 </button>
               </div>
             ) : (
-              renderRows(null, 0)
+              <>
+                {flatRows.slice(0, visibleCount).map((row) => renderRow(row.doc, row.depth))}
+                {flatRows.length > visibleCount && (
+                  <button
+                    type="button"
+                    className="mt-1 w-full rounded-md px-2 py-1.5 text-left text-[12px] text-muted hover:bg-black/5"
+                    onClick={() => setVisibleCount((count) => count + 50)}
+                  >
+                    展开显示剩余 {flatRows.length - visibleCount} 项
+                  </button>
+                )}
+              </>
             )}
           </div>
         </nav>

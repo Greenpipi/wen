@@ -48,7 +48,7 @@ function safeName(title: string): string {
 }
 
 export function ImportExportPage() {
-  const { project, docs, key, reloadDocs, markSyncing } = useWorkspace();
+  const { project, docs, key, reloadDocs, markSyncing, ensureDocsTitles } = useWorkspace();
   const { ownerId } = useAuth();
   const [preview, setPreview] = useState<ImportedChapter[]>([]);
   const [sourceName, setSourceName] = useState('');
@@ -63,6 +63,7 @@ export function ImportExportPage() {
 
   async function collectChapters(): Promise<ExportChapter[]> {
     if (!key) return [];
+    await ensureDocsTitles(exportable.map((doc) => doc.id));
     const chapters: ExportChapter[] = [];
     for (const doc of exportable) {
       if (doc.type === 'part') continue;
@@ -170,6 +171,7 @@ export function ImportExportPage() {
     setBusy(true);
     setError(null);
     try {
+      await ensureDocsTitles(docs.map((doc) => doc.id));
       const flat: BackupDocument[] = [];
       const indexOf = new Map<string, number>();
       const walk = async (parentId: string | null, parentIndex: number | null) => {

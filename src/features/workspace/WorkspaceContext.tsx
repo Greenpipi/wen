@@ -12,7 +12,8 @@ import { useNavigate } from 'react-router-dom';
 import type { DocType } from '@/lib/db';
 import {
   createDocument,
-  listDocuments,
+  decryptDocumentTitles,
+  listDocumentRows,
   listProjects,
   loadDocument,
   renameDocument,
@@ -49,6 +50,7 @@ interface WorkspaceValue {
   switchProject: (id: string) => void;
   selectDoc: (id: string) => void;
   reloadDocs: () => Promise<void>;
+  ensureDocsTitles: (ids: string[]) => Promise<void>;
   markSyncing: () => void;
 }
 
@@ -94,8 +96,22 @@ export function WorkspaceProvider({
   const timerRef = useRef<number | null>(null);
   const savedWordsRef = useRef(0);
   const savedSignatureRef = useRef<string | null>(null);
+  const titleCacheRef = useRef<Map<string, string>>(new Map());
   const navigateRef = useRef(navigate);
   navigateRef.current = navigate;
+
+  const ensureDocsTitles = useCallback(async (ids: string[]) => {
+    const projKey = keyRef.current;
+    if (!projKey) return;
+    const missing = [...new Set(ids)].filter((id) => id && !titleCacheRef.current.has(id));
+    if (!missing.length) return;
+    const titles = await decryptDocumentTitles(projKey, missing);
+    if (!titles.size) return;
+    for (const [id, title] of titles) titleCacheRef.current.set(id, title);
+    setDocs((prev) =>
+      prev.map((doc) => (titles.has(doc.id) ? { ...doc, title: titles.get(doc.id)! } : doc)),
+    );
+  }, []);
 
   const flush = useCallback(async () => {
     const projKey = keyRef.current;
@@ -166,12 +182,28 @@ export function WorkspaceProvider({
     [scheduleSave],
   );
 
+  const hydrateTitles = useCallback((rows: DecryptedDocument[]) => {
+    const withCache = rows.map((doc) => {
+      const cached = titleCacheRef.current.get(doc.id);
+      return cached ? { ...doc, title: cached } : doc;
+    });
+    setDocs(withCache);
+    // 后台按 50 个一批补齐标题，避免打开作品时阻塞在整目录解密上
+    const pending = withCache.filter((doc) => !doc.title).map((doc) => doc.id);
+    if (!pending.length) return;
+    void (async () => {
+      for (let index = 0; index < pending.length; index += 50) {
+        await ensureDocsTitles(pending.slice(index, index + 50));
+      }
+    })();
+  }, [ensureDocsTitles]);
+
   const reloadDocs = useCallback(async () => {
     const key = keyRef.current;
     if (!key) return;
-    const list = await listDocuments(key, projectId);
-    setDocs(list);
-  }, [projectId]);
+    const list = await listDocumentRows(projectId);
+    hydrateTitles(list);
+  }, [projectId, hydrateTitles]);
 
   // 初始化项目与文档
   useEffect(() => {
@@ -198,14 +230,15 @@ export function WorkspaceProvider({
           await pushDirty(ownerId);
         }
 
-        const [allProjects, projectDocs] = await Promise.all([
+        const [allProjects, projectRows] = await Promise.all([
           listProjects(mk!, ownerId),
-          listDocuments(projKey, projectId),
+          listDocumentRows(projectId),
         ]);
         if (!active) return;
         setProjects(allProjects);
         setProject(allProjects.find((item) => item.id === projectId) ?? null);
-        setDocs(projectDocs);
+        hydrateTitles(projectRows);
+        localStorage.setItem('wen.last-project', projectId);
         setSaveState(hasCloud ? 'synced' : 'local');
         setLoading(false);
       } catch {
@@ -218,7 +251,7 @@ export function WorkspaceProvider({
     return () => {
       active = false;
     };
-  }, [projectId, ownerId, hasCloud, mk, getProjectKey]);
+  }, [projectId, ownerId, hasCloud, mk, getProjectKey, hydrateTitles]);
 
   // 选中文档：切换前先把上一份草稿落盘，避免未到防抖间隔的修改丢失
   useEffect(() => {
@@ -254,6 +287,8 @@ export function WorkspaceProvider({
       const loaded = await loadDocument(projKey, docId);
       if (!active || !loaded) return;
       setCurrent(loaded);
+      titleCacheRef.current.set(loaded.id, loaded.title);
+      setDocs((prev) => prev.map((doc) => (doc.id === loaded.id ? { ...doc, title: loaded.title } : doc)));
       docIdRef.current = loaded.id;
       draftRef.current = { content: loaded.content, meta: loaded.meta };
       savedSignatureRef.current = `${loaded.id}:${loaded.content}:${JSON.stringify(loaded.meta)}`;
@@ -308,6 +343,7 @@ export function WorkspaceProvider({
       const key = keyRef.current;
       if (!key || !title.trim()) return;
       await renameDocument(key, id, title.trim());
+      titleCacheRef.current.set(id, title.trim());
       setDocs((prev) => prev.map((doc) => (doc.id === id ? { ...doc, title: title.trim() } : doc)));
       setCurrent((prev) => (prev && prev.id === id ? { ...prev, title: title.trim() } : prev));
       if (hasCloud) schedulePush(ownerId);
@@ -329,6 +365,7 @@ export function WorkspaceProvider({
         title: DEFAULT_TITLE[type],
         sortOrder,
       });
+      titleCacheRef.current.set(created.id, created.title);
       await reloadDocs();
       if (hasCloud) schedulePush(ownerId);
       navigateRef.current(`/p/${projectId}/d/${created.id}`);
@@ -347,6 +384,7 @@ export function WorkspaceProvider({
         savedSignatureRef.current = null;
       }
       await softDeleteDocument(id);
+      titleCacheRef.current.delete(id);
       await reloadDocs();
       if (hasCloud) schedulePush(ownerId);
       if (docIdRef.current === id) {
@@ -356,7 +394,10 @@ export function WorkspaceProvider({
     [ownerId, projectId, reloadDocs, hasCloud],
   );
 
-  const switchProject = useCallback((id: string) => navigateRef.current(`/p/${id}`), []);
+  const switchProject = useCallback((id: string) => {
+    localStorage.setItem('wen.last-project', id);
+    navigateRef.current(`/p/${id}`);
+  }, []);
   const selectDoc = useCallback((id: string) => navigateRef.current(`/p/${projectId}/d/${id}`), [projectId]);
   const markSyncing = useCallback(() => {
     if (!hasCloud) return;
@@ -385,6 +426,7 @@ export function WorkspaceProvider({
       switchProject,
       selectDoc,
       reloadDocs,
+      ensureDocsTitles,
       markSyncing,
     }),
     [
@@ -405,6 +447,7 @@ export function WorkspaceProvider({
       switchProject,
       selectDoc,
       reloadDocs,
+      ensureDocsTitles,
       markSyncing,
     ],
   );

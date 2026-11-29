@@ -198,6 +198,40 @@ export async function listDocuments(key: CryptoKey, projectId: string): Promise<
   return docs.sort((a, b) => a.sortOrder - b.sortOrder || a.createdAt.localeCompare(b.createdAt));
 }
 
+/** 只读取目录结构，不解密任何标题；用于目录按需解密。 */
+export async function listDocumentRows(projectId: string): Promise<DecryptedDocument[]> {
+  const rows = await db.documents.where('project_id').equals(projectId).toArray();
+  const alive = rows.filter((row) => !row.deleted_at);
+  return alive
+    .map((row) => ({
+      id: row.id,
+      projectId: row.project_id,
+      parentId: row.parent_id,
+      type: row.type,
+      title: '',
+      wordCount: row.word_count,
+      sortOrder: row.sort_order,
+      createdAt: row.created_at,
+      updatedAt: row.updated_at,
+      content: '',
+      meta: {},
+    }))
+    .sort((a, b) => a.sortOrder - b.sortOrder || a.createdAt.localeCompare(b.createdAt));
+}
+
+/** 按需解密指定文档的标题，返回 id → 标题。 */
+export async function decryptDocumentTitles(key: CryptoKey, ids: string[]): Promise<Map<string, string>> {
+  const result = new Map<string, string>();
+  await Promise.all(
+    ids.map(async (id) => {
+      const row = await db.documents.get(id);
+      if (!row || row.deleted_at) return;
+      result.set(id, (await decryptText(key, row.title_ct, titleAad(row.id))) || '未命名');
+    }),
+  );
+  return result;
+}
+
 export async function loadDocument(key: CryptoKey, id: string): Promise<DecryptedDocument | null> {
   const row = await db.documents.get(id);
   if (!row || row.deleted_at) return null;

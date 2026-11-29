@@ -85,7 +85,7 @@ export function PropertiesPanel({
         const index = text.indexOf(needle);
         if (index >= 0) {
           const excerpt = text.slice(Math.max(0, index - 24), index + needle.length + 24);
-          found.push({ id: doc.id, title: doc.title, excerpt: `…${excerpt}…` });
+          found.push({ id: doc.id, title: loaded?.title || doc.title, excerpt: `…${excerpt}…` });
         }
       }
       if (!active) return;

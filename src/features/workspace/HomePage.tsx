@@ -46,7 +46,12 @@ export function HomePage() {
   }
 
   if (loading) return <Splash />;
-  if (projects.length > 0) return <Navigate to={`/p/${projects[0].id}`} replace />;
+  if (projects.length > 0) {
+    // 回到上次打开的作品，避免每次都被带到最早创建的那个作品
+    const last = localStorage.getItem('wen.last-project');
+    const target = projects.find((item) => item.id === last) ?? projects[projects.length - 1];
+    return <Navigate to={`/p/${target.id}`} replace />;
+  }
 
   return (
     <div className="flex min-h-full flex-col bg-[#f7f6f3]">

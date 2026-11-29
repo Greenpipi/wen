@@ -112,7 +112,7 @@ function SceneBlock({
 }
 
 export function ContinuousEditor({ rootDoc }: { rootDoc: DecryptedDocument }) {
-  const { docs, key, markSyncing, selectDoc } = useWorkspace();
+  const { docs, key, markSyncing, selectDoc, ensureDocsTitles } = useWorkspace();
   const { ownerId } = useAuth();
 
   const scenes = useMemo(() => {
@@ -133,6 +133,10 @@ export function ContinuousEditor({ rootDoc }: { rootDoc: DecryptedDocument }) {
     walk(rootDoc.id);
     return result;
   }, [docs, rootDoc.id]);
+
+  useEffect(() => {
+    void ensureDocsTitles(scenes.map((scene) => scene.id));
+  }, [scenes, ensureDocsTitles]);
 
   if (!scenes.length) {
     return (
