@@ -9,6 +9,8 @@ import {
   type ReactNode,
 } from 'react';
 import {
+  b64decode,
+  b64encode,
   clearKeyCache,
   createVault,
   projectKey,
@@ -29,9 +31,9 @@ interface VaultContextValue {
   ownerId: string;
   recoveryCode: string | null;
   error: string | null;
-  setup: (passphrase: string) => Promise<string>;
-  unlock: (passphrase: string) => Promise<void>;
-  unlockRecovery: (code: string) => Promise<void>;
+  setup: (passphrase: string, remember?: boolean) => Promise<string>;
+  unlock: (passphrase: string, remember?: boolean) => Promise<void>;
+  unlockRecovery: (code: string, remember?: boolean) => Promise<void>;
   lock: () => void;
   acknowledgeRecovery: () => void;
   getProjectKey: (projectId: string) => Promise<CryptoKey>;
@@ -41,6 +43,34 @@ interface VaultContextValue {
 const VaultContext = createContext<VaultContextValue | null>(null);
 
 const LOCK_MS = 15 * 60 * 1000;
+const REMEMBER_MS = 30 * 24 * 60 * 60 * 1000;
+
+function rememberKey(ownerId: string): string {
+  return `wen.mk.${ownerId}`;
+}
+
+function readRemembered(ownerId: string): Uint8Array | null {
+  try {
+    const raw = localStorage.getItem(rememberKey(ownerId));
+    if (!raw) return null;
+    const data = JSON.parse(raw) as { mk: string; exp: number };
+    if (!data.mk || Date.now() > data.exp) {
+      localStorage.removeItem(rememberKey(ownerId));
+      return null;
+    }
+    return b64decode(data.mk);
+  } catch {
+    return null;
+  }
+}
+
+function writeRemembered(ownerId: string, mk: Uint8Array): void {
+  localStorage.setItem(rememberKey(ownerId), JSON.stringify({ mk: b64encode(mk), exp: Date.now() + REMEMBER_MS }));
+}
+
+function clearRemembered(ownerId: string): void {
+  localStorage.removeItem(rememberKey(ownerId));
+}
 
 async function fetchRemoteKeyMaterial(ownerId: string): Promise<KeyMaterial | null> {
   const supabase = getSupabase();
@@ -82,6 +112,15 @@ export function VaultProvider({ children }: { children: ReactNode }) {
   const [recoveryCode, setRecoveryCode] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const lockTimer = useRef<number | null>(null);
+  const prevOwner = useRef(ownerId);
+
+  // 切换账号或退出登录时，清除上一个账号在本机的记忆密钥
+  useEffect(() => {
+    if (prevOwner.current !== ownerId) {
+      clearRemembered(prevOwner.current);
+      prevOwner.current = ownerId;
+    }
+  }, [ownerId]);
 
   useEffect(() => {
     let active = true;
@@ -99,7 +138,18 @@ export function VaultProvider({ children }: { children: ReactNode }) {
       }
       if (!active) return;
       setKeyMaterial(local ?? null);
-      setStatus(local ? 'locked' : 'setup');
+      if (!local) {
+        clearRemembered(ownerId);
+        setStatus('setup');
+        return;
+      }
+      const remembered = readRemembered(ownerId);
+      if (remembered) {
+        setMk(remembered);
+        setStatus('unlocked');
+        return;
+      }
+      setStatus('locked');
     })();
     return () => {
       active = false;
@@ -117,6 +167,8 @@ export function VaultProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     if (status !== 'unlocked') return;
+    // 已记住设备时不做无操作自动锁定；主动锁定仍会清除本机密钥
+    if (readRemembered(ownerId)) return;
     resetLockTimer();
     const onActivity = () => resetLockTimer();
     window.addEventListener('pointerdown', onActivity);
@@ -126,14 +178,15 @@ export function VaultProvider({ children }: { children: ReactNode }) {
       window.removeEventListener('keydown', onActivity);
       if (lockTimer.current) window.clearTimeout(lockTimer.current);
     };
-  }, [status, resetLockTimer]);
+  }, [status, ownerId, resetLockTimer]);
 
   const setup = useCallback(
-    async (passphrase: string) => {
+    async (passphrase: string, remember = true) => {
       setError(null);
       const created = await createVault(passphrase, ownerId);
       await saveKeyMaterial(created.keyMaterial);
       if (session) await pushRemoteKeyMaterial(created.keyMaterial);
+      if (remember) writeRemembered(ownerId, created.mk);
       setKeyMaterial(created.keyMaterial);
       setMk(created.mk);
       setRecoveryCode(created.recoveryCode);
@@ -144,40 +197,45 @@ export function VaultProvider({ children }: { children: ReactNode }) {
   );
 
   const unlock = useCallback(
-    async (passphrase: string) => {
+    async (passphrase: string, remember = true) => {
       if (!keyMaterial) return;
       setError(null);
       try {
         const nextMk = await unlockVault(keyMaterial, passphrase);
+        if (remember) writeRemembered(ownerId, nextMk);
+        else clearRemembered(ownerId);
         setMk(nextMk);
         setStatus('unlocked');
       } catch {
         setError('口令不正确，请重试');
       }
     },
-    [keyMaterial],
+    [keyMaterial, ownerId],
   );
 
   const unlockRecovery = useCallback(
-    async (code: string) => {
+    async (code: string, remember = true) => {
       if (!keyMaterial) return;
       setError(null);
       try {
         const nextMk = await unlockWithRecovery(keyMaterial, code);
+        if (remember) writeRemembered(ownerId, nextMk);
+        else clearRemembered(ownerId);
         setMk(nextMk);
         setStatus('unlocked');
       } catch {
         setError('恢复码无效');
       }
     },
-    [keyMaterial],
+    [keyMaterial, ownerId],
   );
 
   const lock = useCallback(() => {
     clearKeyCache();
+    clearRemembered(ownerId);
     setMk(null);
     setStatus(keyMaterial ? 'locked' : 'setup');
-  }, [keyMaterial]);
+  }, [keyMaterial, ownerId]);
 
   const acknowledgeRecovery = useCallback(() => setRecoveryCode(null), []);
   const clearError = useCallback(() => setError(null), []);
