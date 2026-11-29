@@ -297,6 +297,11 @@ button {
     max-width: 100%;
   }
 
+  input::placeholder,
+  textarea::placeholder {
+    font-size: 13px;
+  }
+
   /* 正文也要保证不小于 16px，同时不覆盖用户选择的大字号 */
   [contenteditable='true'] {
     font-size: max(var(--editor-font-size, 18px), 16px) !important;

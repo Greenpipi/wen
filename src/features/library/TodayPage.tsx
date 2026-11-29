@@ -260,29 +260,37 @@ export function TodayPage() {
           <div className="h-2 w-full overflow-hidden rounded-full bg-[#f1efec]">
             <div className="h-full rounded-full bg-brand transition-all" style={{ width: `${progress}%` }} />
           </div>
-          <div className="mt-3 flex flex-wrap items-center gap-2 text-[11px] text-faint">
-            <label>日目标</label>
-            <input
-              className="input h-7 w-20 py-0 text-[12px]"
-              inputMode="numeric"
-              placeholder="例如 2000"
-              value={dailyDraft}
-              onChange={(event) => setDailyDraft(event.target.value)}
-            />
-            <label>总目标</label>
-            <input
-              className="input h-7 w-24 py-0 text-[12px]"
-              inputMode="numeric"
-              placeholder="例如 700000"
-              value={totalDraft}
-              onChange={(event) => setTotalDraft(event.target.value)}
-            />
-            <button className="btn h-7 px-2.5 text-[11px]" onClick={() => void saveTargets()}>
-              保存目标
-            </button>
-            <button className="btn h-7 px-2.5 text-[11px]" onClick={() => void toggleNotify()}>
-              {notifyOn ? '提醒已开启' : '开启提醒'}
-            </button>
+          <div className="mt-3 text-[11px] text-faint">
+            <div className="grid grid-cols-2 gap-2">
+              <label className="min-w-0">
+                <span className="mb-1 block">日目标</span>
+                <input
+                  className="input h-9 w-full py-0 text-[12px]"
+                  inputMode="numeric"
+                  placeholder="例如 2000"
+                  value={dailyDraft}
+                  onChange={(event) => setDailyDraft(event.target.value)}
+                />
+              </label>
+              <label className="min-w-0">
+                <span className="mb-1 block">总目标</span>
+                <input
+                  className="input h-9 w-full py-0 text-[12px]"
+                  inputMode="numeric"
+                  placeholder="例如 700000"
+                  value={totalDraft}
+                  onChange={(event) => setTotalDraft(event.target.value)}
+                />
+              </label>
+            </div>
+            <div className="mt-2 flex flex-wrap items-center gap-2">
+              <button className="btn h-8 px-3 text-[11px]" onClick={() => void saveTargets()}>
+                保存目标
+              </button>
+              <button className="btn h-8 px-3 text-[11px]" onClick={() => void toggleNotify()}>
+                {notifyOn ? '提醒已开启' : '开启提醒'}
+              </button>
+            </div>
           </div>
         </div>
 
@@ -329,29 +337,31 @@ export function TodayPage() {
           ) : (
             <p className="mb-2 text-[11px] text-faint">把接下来要写的章节列成计划项，今天只做眼前这一件。</p>
           )}
-          <div className="flex flex-wrap items-center gap-1.5">
+          <div className="mt-2 space-y-2">
             <input
-              className="input h-7 min-w-[140px] flex-1 py-0 text-[11px]"
+              className="input h-9 w-full py-0 text-[12px]"
               placeholder="计划项，例如：写完第二章对峙"
               value={itemTitle}
               onChange={(event) => setItemTitle(event.target.value)}
             />
-            <input
-              className="input h-7 w-20 py-0 text-[11px]"
-              inputMode="numeric"
-              placeholder="目标字数"
-              value={itemTarget}
-              onChange={(event) => setItemTarget(event.target.value)}
-            />
-            <input
-              type="date"
-              className="input h-7 w-auto py-0 text-[11px]"
-              value={itemDue}
-              onChange={(event) => setItemDue(event.target.value)}
-            />
-            <button className="btn h-7 px-2 text-[11px]" disabled={!itemTitle.trim()} onClick={() => void addItem()}>
-              添加
-            </button>
+            <div className="flex flex-wrap items-center gap-2">
+              <input
+                className="input h-9 min-w-0 flex-1 py-0 text-[12px]"
+                inputMode="numeric"
+                placeholder="目标字数"
+                value={itemTarget}
+                onChange={(event) => setItemTarget(event.target.value)}
+              />
+              <input
+                type="date"
+                className="input h-9 w-auto shrink-0 py-0 text-[12px]"
+                value={itemDue}
+                onChange={(event) => setItemDue(event.target.value)}
+              />
+              <button className="btn h-9 shrink-0 px-3 text-[11px]" disabled={!itemTitle.trim()} onClick={() => void addItem()}>
+                添加
+              </button>
+            </div>
           </div>
         </div>
 

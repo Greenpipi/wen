@@ -24,16 +24,7 @@ function WorkspaceShell({ section }: { section?: string }) {
         {!focus && <Sidebar mobileOpen={sidebarOpen} onClose={() => setSidebarOpen(false)} />}
         <div className="flex min-w-0 flex-1 flex-col">
           {section ? (
-            <>
-              <button
-                type="button"
-                className="absolute left-3 top-3 z-20 rounded border border-line bg-surface px-2 py-1 text-[11px] text-muted md:hidden"
-                onClick={() => setSidebarOpen(true)}
-              >
-                目录
-              </button>
-              <ModulePage section={section} />
-            </>
+            <ModulePage section={section} />
           ) : (
             <>
               {!focus && <PageHeader onOpenSidebar={() => setSidebarOpen(true)} onOpenProperties={() => setPropertiesOpen(true)} />}
