@@ -255,6 +255,10 @@ export function exportMarkdown(workTitle: string, chapters: ExportChapter[]): st
 
 export function downloadFile(filename: string, content: string, mime: string): void {
   const blob = new Blob([content], { type: `${mime};charset=utf-8` });
+  downloadBlob(filename, blob);
+}
+
+export function downloadBlob(filename: string, blob: Blob): void {
   const url = URL.createObjectURL(blob);
   const anchor = document.createElement('a');
   anchor.href = url;
@@ -263,6 +267,139 @@ export function downloadFile(filename: string, content: string, mime: string): v
   anchor.click();
   anchor.remove();
   window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+function escapeXml(value: string): string {
+  return value
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&apos;');
+}
+
+/** 把编辑器 HTML 中常见的空标签补成 XHTML 自闭合形式 */
+function toXhtml(html: string): string {
+  return html
+    .replace(/&nbsp;/g, '&#160;')
+    .replace(/<(br|hr|img|input|meta|link)([^>]*?)\s*\/?>/gi, '<$1$2/>');
+}
+
+/** 生成 EPUB 3 文件；章节结构与正文导出规则保持一致 */
+export async function exportEpub(workTitle: string, author: string, chapters: ExportChapter[]): Promise<Blob> {
+  const { default: JSZip } = await import('jszip');
+  const zip = new JSZip();
+  zip.file('mimetype', 'application/epub+zip', { compression: 'STORE' });
+
+  zip.file(
+    'META-INF/container.xml',
+    `<?xml version="1.0" encoding="UTF-8"?>
+<container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container">
+  <rootfiles>
+    <rootfile full-path="OEBPS/content.opf" media-type="application/oebps-package+xml"/>
+  </rootfiles>
+</container>`,
+  );
+
+  zip.file(
+    'OEBPS/style.css',
+    `body { font-family: "Noto Serif SC", "Songti SC", Georgia, serif; line-height: 1.9; margin: 5%; }
+h1 { font-size: 1.5em; margin: 0 0 1.2em; }
+p { text-indent: 2em; margin: 0 0 1em; }
+.notes { margin: 0 0 1.5em; padding-left: 1em; border-left: 2px solid #ddd; color: #666; font-size: 0.9em; }
+.notes p { text-indent: 0; }`,
+  );
+
+  const identifier = `urn:uuid:${crypto.randomUUID()}`;
+  const modified = new Date().toISOString();
+  const files: { id: string; href: string; title: string }[] = [];
+
+  chapters.forEach((chapter, index) => {
+    const id = `chapter-${index + 1}`;
+    const href = `${id}.xhtml`;
+    const notes = chapter.notes ? `<div class="notes">${escapeXml(chapter.notes)}</div>` : '';
+    zip.file(
+      `OEBPS/${href}`,
+      `<?xml version="1.0" encoding="utf-8"?>
+<!DOCTYPE html>
+<html xmlns="http://www.w3.org/1999/xhtml" xml:lang="zh-CN">
+<head>
+  <meta charset="utf-8"/>
+  <title>${escapeXml(chapter.title)}</title>
+  <link rel="stylesheet" type="text/css" href="style.css"/>
+</head>
+<body>
+  <h1>${escapeXml(chapter.title)}</h1>
+  ${notes}
+  <div class="content">${toXhtml(chapter.content || '<p></p>')}</div>
+</body>
+</html>`,
+    );
+    files.push({ id, href, title: chapter.title });
+  });
+
+  zip.file(
+    'OEBPS/nav.xhtml',
+    `<?xml version="1.0" encoding="utf-8"?>
+<!DOCTYPE html>
+<html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops" xml:lang="zh-CN">
+<head><meta charset="utf-8"/><title>目录</title></head>
+<body>
+  <nav epub:type="toc" id="toc">
+    <h1>目录</h1>
+    <ol>
+${files.map((file) => `      <li><a href="${file.href}">${escapeXml(file.title)}</a></li>`).join('\n')}
+    </ol>
+  </nav>
+</body>
+</html>`,
+  );
+
+  zip.file(
+    'OEBPS/toc.ncx',
+    `<?xml version="1.0" encoding="utf-8"?>
+<ncx xmlns="http://www.daisy.org/z3986/2005/ncx/" version="2005-1">
+  <head><meta name="dtb:uid" content="${identifier}"/></head>
+  <docTitle><text>${escapeXml(workTitle)}</text></docTitle>
+  <navMap>
+${files
+  .map(
+    (file, index) =>
+      `    <navPoint id="navPoint-${index + 1}" playOrder="${index + 1}"><navLabel><text>${escapeXml(
+        file.title,
+      )}</text></navLabel><content src="${file.href}"/></navPoint>`,
+  )
+  .join('\n')}
+  </navMap>
+</ncx>`,
+  );
+
+  zip.file(
+    'OEBPS/content.opf',
+    `<?xml version="1.0" encoding="utf-8"?>
+<package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="bookid" xml:lang="zh-CN">
+  <metadata xmlns:dc="http://purl.org/dc/elements/1.1/">
+    <dc:identifier id="bookid">${identifier}</dc:identifier>
+    <dc:title>${escapeXml(workTitle)}</dc:title>
+    <dc:language>zh-CN</dc:language>
+    <dc:creator>${escapeXml(author)}</dc:creator>
+    <meta property="dcterms:modified">${modified}</meta>
+  </metadata>
+  <manifest>
+    <item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/>
+    <item id="ncx" href="toc.ncx" media-type="application/x-dtbncx+xml"/>
+    <item id="css" href="style.css" media-type="text/css"/>
+${files
+  .map((file) => `    <item id="${file.id}" href="${file.href}" media-type="application/xhtml+xml"/>`)
+  .join('\n')}
+  </manifest>
+  <spine toc="ncx">
+${files.map((file) => `    <itemref idref="${file.id}"/>`).join('\n')}
+  </spine>
+</package>`,
+  );
+
+  return zip.generateAsync({ type: 'blob', mimeType: 'application/epub+zip' });
 }
 
 function splitByHeadings(html: string): ImportedChapter[] {

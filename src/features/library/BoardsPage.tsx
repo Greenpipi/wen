@@ -1,6 +1,6 @@
 import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import clsx from 'clsx';
-import { Clock, PenTool, Plus, Trash2, Users } from 'lucide-react';
+import { Clock, History, LayoutGrid, PenTool, Plus, RotateCcw, Trash2, Users, X } from 'lucide-react';
 import { useWorkspace } from '@/features/workspace/WorkspaceContext';
 import { useAuth } from '@/features/auth/AuthContext';
 import {
@@ -15,6 +15,7 @@ import {
   type BoardScene,
   type DecryptedBoard,
 } from '@/lib/db/library';
+import { getBoardVersionScene, listBoardVersions, snapshotBoard } from '@/lib/db/extras';
 import { EmptyState, EncryptedTag, ModuleBody, ModuleHeader } from '@/features/library/LibraryUI';
 import { TimelineView } from '@/features/library/TimelineView';
 
@@ -22,6 +23,12 @@ const Excalidraw = lazy(async () => {
   const mod = await import('@excalidraw/excalidraw');
   return { default: mod.Excalidraw };
 });
+
+function formatVersionTime(iso: string): string {
+  const date = new Date(iso);
+  const pad = (value: number) => String(value).padStart(2, '0');
+  return `${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
+}
 
 export function BoardsPage() {
   const { project, key, markSyncing } = useWorkspace();
@@ -33,11 +40,15 @@ export function BoardsPage() {
   const [loadingScene, setLoadingScene] = useState(false);
   const [view, setView] = useState<'board' | 'timeline'>('board');
   const [characters, setCharacters] = useState<{ id: string; name: string }[]>([]);
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const [versions, setVersions] = useState<{ id: string; createdAt: string }[]>([]);
+  const [restoring, setRestoring] = useState(false);
   const excalidrawRef = useRef<unknown>(null);
   const sceneRef = useRef<BoardScene | null>(null);
   const boardIdRef = useRef<string | null>(null);
   const timer = useRef<number | null>(null);
   const dirtyRef = useRef(false);
+  const lastSnapshotRef = useRef<Map<string, number>>(new Map());
 
   useEffect(() => {
     let active = true;
@@ -124,6 +135,12 @@ export function BoardsPage() {
     if (!id || !current) return;
     dirtyRef.current = false;
     await saveBoardScene(key, id, current);
+    // 每分钟最多存一份快照，避免拖拽过程中产生大量版本
+    const boardProjectId = project?.id;
+    if (boardProjectId && Date.now() - (lastSnapshotRef.current.get(id) ?? 0) > 60_000) {
+      lastSnapshotRef.current.set(id, Date.now());
+      await snapshotBoard(key, { id, projectId: boardProjectId, ownerId, scene: current }, '自动').catch(() => {});
+    }
     markSyncing();
   }
 
@@ -306,6 +323,116 @@ export function BoardsPage() {
     markSyncing();
   }
 
+  async function openHistory() {
+    if (!selectedId) return;
+    const items = await listBoardVersions(selectedId);
+    setVersions(items);
+    setHistoryOpen(true);
+  }
+
+  async function restoreVersion(versionId: string) {
+    if (!key || !selectedId || !project) return;
+    const target = await getBoardVersionScene(key, versionId);
+    if (!target) return;
+    if (!window.confirm('恢复到这一版？恢复前会先把当前画板存一份快照。')) return;
+    setRestoring(true);
+    try {
+      const current = sceneRef.current;
+      if (current) {
+        await snapshotBoard(
+          key,
+          { id: selectedId, projectId: project.id, ownerId, scene: current },
+          '恢复前',
+        ).catch(() => {});
+      }
+      const api = excalidrawRef.current as {
+        updateScene?: (data: { elements: unknown[]; appState?: Record<string, unknown> }) => void;
+      } | null;
+      sceneRef.current = target;
+      setScene(target);
+      api?.updateScene?.({
+        elements: target.elements as unknown[],
+        appState: (target.appState ?? {}) as Record<string, unknown>,
+      });
+      dirtyRef.current = true;
+      await flush();
+      setVersions(await listBoardVersions(selectedId));
+      setHistoryOpen(false);
+    } finally {
+      setRestoring(false);
+    }
+  }
+
+  async function autoLayout() {
+    const api = excalidrawRef.current as {
+      getSceneElements?: () => unknown[];
+      updateScene?: (data: { elements: unknown[] }) => void;
+    } | null;
+    type El = {
+      id: string;
+      type: string;
+      x: number;
+      y: number;
+      width?: number;
+      height?: number;
+      points?: unknown;
+      startBinding?: { elementId?: string } | null;
+      endBinding?: { elementId?: string } | null;
+      customData?: { entityId?: string } | null;
+    };
+    const elements = (api?.getSceneElements?.() ?? sceneRef.current?.elements ?? []) as El[];
+    if (!elements.length) return;
+
+    const groupMap = new Map<string, El[]>();
+    for (const el of elements) {
+      if (el.type === 'arrow') continue;
+      const entityId = el.customData?.entityId;
+      const key = entityId ? `entity:${entityId}` : `el:${el.id}`;
+      const list = groupMap.get(key) ?? [];
+      list.push(el);
+      groupMap.set(key, list);
+    }
+    const groups = [...groupMap.values()].map((items) => {
+      const minX = Math.min(...items.map((el) => el.x));
+      const minY = Math.min(...items.map((el) => el.y));
+      const maxX = Math.max(...items.map((el) => el.x + (el.width ?? 0)));
+      const maxY = Math.max(...items.map((el) => el.y + (el.height ?? 0)));
+      return { items, minX, minY, width: Math.max(maxX - minX, 40), height: Math.max(maxY - minY, 40) };
+    });
+    if (!groups.length) return;
+
+    groups.sort((a, b) => a.minY - b.minY || a.minX - b.minX);
+    const cols = Math.min(4, Math.max(1, Math.ceil(Math.sqrt(groups.length))));
+    const cellW = Math.max(...groups.map((group) => group.width)) + 60;
+    const cellH = Math.max(...groups.map((group) => group.height)) + 60;
+
+    const moved = new Map<string, El>();
+    groups.forEach((group, index) => {
+      const dx = 80 + (index % cols) * cellW - group.minX;
+      const dy = 80 + Math.floor(index / cols) * cellH - group.minY;
+      for (const el of group.items) moved.set(el.id, { ...el, x: el.x + dx, y: el.y + dy });
+    });
+
+    // 绑定的箭头按两端卡片的新位置重算
+    const nextElements = elements.map((el) => {
+      if (el.type !== 'arrow') return moved.get(el.id) ?? el;
+      const start = el.startBinding?.elementId ? moved.get(el.startBinding.elementId) : undefined;
+      const end = el.endBinding?.elementId ? moved.get(el.endBinding.elementId) : undefined;
+      if (!start || !end) return el;
+      const x1 = start.x + (start.width ?? 0) / 2;
+      const y1 = start.y + (start.height ?? 0);
+      const x2 = end.x + (end.width ?? 0) / 2;
+      const y2 = end.y;
+      return { ...el, x: x1, y: y1, width: x2 - x1, height: y2 - y1, points: [[0, 0], [x2 - x1, y2 - y1]] };
+    });
+
+    api?.updateScene?.({ elements: nextElements });
+    sceneRef.current = { ...(sceneRef.current ?? { elements: [] }), elements: nextElements };
+    setScene(sceneRef.current);
+    dirtyRef.current = true;
+    await flush();
+  }
+
   const initialData = scene
     ? {
         elements: scene.elements,
@@ -340,6 +467,16 @@ export function BoardsPage() {
                 <Clock size={13} />
               </button>
             </div>
+            {view === 'board' && selectedId && (
+              <button className="btn" onClick={() => void autoLayout()}>
+                <LayoutGrid size={14} /> 自动布局
+              </button>
+            )}
+            {view === 'board' && selectedId && (
+              <button className="btn" onClick={() => void openHistory()}>
+                <History size={14} /> 历史
+              </button>
+            )}
             <EncryptedTag />
             <button className="btn" onClick={() => void generateRelationsBoard()}>
               <Users size={14} /> 从角色生成
@@ -458,6 +595,54 @@ export function BoardsPage() {
           </>
         )}
       </div>
+      )}
+      {historyOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/30 p-4"
+          onClick={() => setHistoryOpen(false)}
+        >
+          <div
+            className="w-full max-w-[420px] rounded-xl border border-line bg-surface p-4 shadow-xl"
+            onClick={(event) => event.stopPropagation()}
+          >
+            <div className="mb-3 flex items-start justify-between gap-2">
+              <div>
+                <div className="text-[13px] font-medium text-ink">画板历史</div>
+                <div className="mt-0.5 text-[10px] text-faint">每分钟最多一份，保留最近 20 个版本，仅在本机</div>
+              </div>
+              <button
+                type="button"
+                className="rounded p-1 text-faint hover:bg-black/5"
+                onClick={() => setHistoryOpen(false)}
+                aria-label="关闭"
+              >
+                <X size={14} />
+              </button>
+            </div>
+            {versions.length ? (
+              <div className="max-h-[320px] space-y-1 overflow-y-auto">
+                {versions.map((version, index) => (
+                  <div key={version.id} className="flex items-center gap-2 rounded-md border border-line px-2.5 py-1.5">
+                    <span className="min-w-0 flex-1 text-[12px] text-ink">
+                      {formatVersionTime(version.createdAt)}
+                      {index === 0 && <span className="ml-1.5 text-[10px] text-faint">最新</span>}
+                    </span>
+                    <button
+                      type="button"
+                      className="btn px-2 py-1 text-[11px]"
+                      disabled={restoring}
+                      onClick={() => void restoreVersion(version.id)}
+                    >
+                      <RotateCcw size={12} /> 恢复
+                    </button>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <p className="py-6 text-center text-[11px] text-faint">还没有历史版本，编辑后会自动生成快照。</p>
+            )}
+          </div>
+        </div>
       )}
     </div>
   );

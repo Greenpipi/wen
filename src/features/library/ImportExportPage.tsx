@@ -3,8 +3,10 @@ import { decryptJson, encryptJson } from '@/lib/crypto';
 import type { DocType } from '@/lib/db';
 import { createDocument, loadDocument, saveDocumentContent, type DocMeta } from '@/lib/db/repo';
 import {
+  downloadBlob,
   downloadFile,
   exportAo3Html,
+  exportEpub,
   exportMarkdown,
   htmlToMarkdown,
   parseAo3Html,
@@ -167,7 +169,7 @@ export function ImportExportPage() {
     }
   }
 
-  async function exportAs(kind: 'ao3' | 'markdown') {
+  async function exportAs(kind: 'ao3' | 'markdown' | 'epub') {
     if (!project) return;
     setBusy(true);
     setError(null);
@@ -181,10 +183,16 @@ export function ImportExportPage() {
       if (kind === 'ao3') {
         downloadFile(`${name}-AO3.html`, exportAo3Html(project.title, chapters), 'text/html');
         setMessage('已导出 AO3 可粘贴 HTML。伏笔、补丁与灵感不会进入正文。');
+      } else if (kind === 'epub') {
+        const blob = await exportEpub(project.title, '闻', chapters);
+        downloadBlob(`${name}.epub`, blob);
+        setMessage('已导出 EPUB，可直接导入阅读器或投稿平台。');
       } else {
         downloadFile(`${name}.md`, exportMarkdown(project.title, chapters), 'text/markdown');
         setMessage('已导出 Markdown。');
       }
+    } catch {
+      setError('导出失败，请重试。');
     } finally {
       setBusy(false);
     }
@@ -379,6 +387,9 @@ export function ImportExportPage() {
             </button>
             <button className="btn" disabled={busy} onClick={() => void exportAs('markdown')}>
               导出 Markdown
+            </button>
+            <button className="btn" disabled={busy} onClick={() => void exportAs('epub')}>
+              导出 EPUB
             </button>
           </div>
         </section>
