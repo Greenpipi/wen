@@ -80,15 +80,20 @@ export async function listProjects(mk: Uint8Array, ownerId: string): Promise<Dec
   return projects.sort((a, b) => a.createdAt.localeCompare(b.createdAt));
 }
 
-export async function createProject(mk: Uint8Array, ownerId: string, title: string): Promise<DecryptedProject> {
+export async function createProject(
+  mk: Uint8Array,
+  ownerId: string,
+  title: string,
+  options?: { kind?: LocalProject['kind']; parentProjectId?: string | null },
+): Promise<DecryptedProject> {
   const now = new Date().toISOString();
   const id = uuid();
   const key = await projectKey(mk, id);
   const row: LocalProject = {
     id,
     owner_id: ownerId,
-    kind: 'main',
-    parent_project_id: null,
+    kind: options?.kind ?? 'main',
+    parent_project_id: options?.parentProjectId ?? null,
     title_ct: await encryptText(key, title, projectAad(id)),
     subtitle_ct: null,
     settings_ct: null,

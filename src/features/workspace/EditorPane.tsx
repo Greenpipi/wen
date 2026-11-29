@@ -10,6 +10,7 @@ import {
   List,
   Quote,
   Redo2,
+  SpellCheck,
   Strikethrough,
   Undo2,
   Wrench,
@@ -19,6 +20,9 @@ import { useWorkspace } from '@/features/workspace/WorkspaceContext';
 import { useAuth } from '@/features/auth/AuthContext';
 import { createAnnotation, createForeshadow, listAnnotationsForDocument, type DecryptedAnnotation } from '@/lib/db/library';
 import { createAnnotationExtension } from '@/features/workspace/annotationExtension';
+import { readingMinutes } from '@/lib/text/proofread';
+import { countWords } from '@/lib/text/wordCount';
+import { ProofreadPanel } from '@/features/workspace/ProofreadPanel';
 import { SaveBadge } from '@/features/workspace/PageHeader';
 
 function ToolButton({
@@ -56,6 +60,8 @@ export function EditorPane() {
   const { current, updateDraft, docs, selectDoc, addDoc, key, project, markSyncing, contentRevision } = useWorkspace();
   const { ownerId } = useAuth();
   const [toast, setToast] = useState<string | null>(null);
+  const [showProof, setShowProof] = useState(false);
+  const [selectionWords, setSelectionWords] = useState(0);
   const toastTimer = useRef<number | null>(null);
   const draftRef = useRef(updateDraft);
   draftRef.current = updateDraft;
@@ -101,6 +107,30 @@ export function EditorPane() {
     editor.view.dispatch(editor.state.tr.setMeta('annRefresh', true));
   }
 
+  function locate(needle: string) {
+    if (!editor) return;
+    const cleaned = needle.replace(/…/g, '').trim();
+    if (!cleaned) return;
+    let found = -1;
+    editor.state.doc.descendants((node, pos) => {
+      if (found >= 0) return false;
+      if (node.isText && node.text) {
+        const index = node.text.indexOf(cleaned);
+        if (index >= 0) {
+          found = pos + index;
+          return false;
+        }
+      }
+      return undefined;
+    });
+    if (found >= 0) {
+      editor.chain().focus().setTextSelection({ from: found, to: found + cleaned.length }).run();
+      setShowProof(false);
+    } else {
+      flash('当前段落外，或已被修改，找不到原文');
+    }
+  }
+
   const editor = useEditor({
     extensions: [
       StarterKit.configure({ heading: { levels: [2, 3] } }),
@@ -112,6 +142,10 @@ export function EditorPane() {
     },
     onUpdate: ({ editor: instance }) => {
       draftRef.current({ content: instance.getHTML() });
+    },
+    onSelectionUpdate: ({ editor: instance }) => {
+      const { from, to } = instance.state.selection;
+      setSelectionWords(from === to ? 0 : countWords(instance.state.doc.textBetween(from, to, ' ')));
     },
   });
 
@@ -209,6 +243,10 @@ export function EditorPane() {
         <ToolButton title="重做" disabled={!editor?.can().redo()} onClick={() => editor?.chain().focus().redo().run()}>
           <Redo2 size={15} />
         </ToolButton>
+        <span className="mx-1.5 h-4 w-px bg-line" />
+        <ToolButton title="校对" onClick={() => setShowProof(true)}>
+          <SpellCheck size={15} />
+        </ToolButton>
       </div>
 
       <div className="min-h-0 flex-1 overflow-y-auto">
@@ -218,9 +256,27 @@ export function EditorPane() {
       </div>
 
       <div className="flex items-center justify-between border-t border-line px-4 py-1.5 text-[11px] text-faint md:px-8">
-        <span>{current.wordCount.toLocaleString('zh-CN')} 字</span>
+        <span className="inline-flex items-center gap-2">
+          <span>{current.wordCount.toLocaleString('zh-CN')} 字</span>
+          <span className="text-line">·</span>
+          <span>约 {readingMinutes(current.wordCount)} 分钟</span>
+          {selectionWords > 0 && (
+            <>
+              <span className="text-line">·</span>
+              <span className="text-brand">选中 {selectionWords.toLocaleString('zh-CN')} 字</span>
+            </>
+          )}
+        </span>
         <SaveBadge />
       </div>
+
+      {showProof && (
+        <ProofreadPanel
+          text={editor?.state.doc.textBetween(0, editor.state.doc.content.size, '\n') ?? ''}
+          onClose={() => setShowProof(false)}
+          onLocate={locate}
+        />
+      )}
 
       {toast && (
         <div className="wen-fade fixed bottom-6 left-1/2 z-50 -translate-x-1/2 rounded-full bg-ink px-4 py-1.5 text-[12px] text-white shadow-lg">

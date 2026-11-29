@@ -8,6 +8,8 @@ import {
   exportMarkdown,
   htmlToMarkdown,
   parseAo3Html,
+  parseDocx,
+  parseEpub,
   parseMarkdown,
   parsePlainText,
   type ExportChapter,
@@ -71,6 +73,16 @@ export function ImportExportPage() {
     try {
       if (lower.endsWith('.json')) {
         await restoreBackup(await file.text());
+        return;
+      }
+      if (lower.endsWith('.docx')) {
+        setPreview(await parseDocx(await file.arrayBuffer()));
+        return;
+      }
+      if (lower.endsWith('.epub')) {
+        const parsed = await parseEpub(await file.arrayBuffer());
+        setPreview(parsed.chapters);
+        if (parsed.title) setSourceName(`${file.name} · ${parsed.title}`);
         return;
       }
       const text = await file.text();
@@ -247,13 +259,13 @@ export function ImportExportPage() {
         <section className="rounded-lg border border-line bg-white p-4">
           <h2 className="text-[13px] font-medium text-ink">导入旧稿</h2>
           <p className="mt-1 text-[11px] leading-5 text-faint">
-            支持 AO3 下载的 HTML、Markdown、纯文本。每个识别到的章节会作为新章节追加到当前作品，原文不会上传。
+            支持 AO3 下载的 HTML、EPUB、Word（.docx）、Markdown、纯文本。每个识别到的章节会作为新章节追加到当前作品，原文不会上传。
           </p>
           <div className="mt-3 flex flex-wrap items-center gap-2">
             <input
               ref={fileRef}
               type="file"
-              accept=".html,.htm,.md,.markdown,.txt,.json"
+              accept=".html,.htm,.md,.markdown,.txt,.docx,.epub,.json"
               className="hidden"
               onChange={(event) => {
                 const file = event.target.files?.[0];

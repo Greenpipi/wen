@@ -16,7 +16,51 @@
   --danger: #c4553f;
   --ok: #3f7d5c;
   --radius: 8px;
+  --editor-font-size: 18px;
+  --editor-line-height: 1.95;
+  --editor-width: 40em;
+  --editor-indent: 2em;
   color-scheme: light;
+}
+
+:root[data-theme='warm'] {
+  --canvas: #faf6ec;
+  --surface: #fffdf7;
+  --sidebar: #f3ecdc;
+  --ink: #3a342a;
+  --muted: #7c7464;
+  --faint: #a79c88;
+  --line: #e8dfcd;
+  --line-strong: #dbcfb7;
+  color-scheme: light;
+}
+
+:root[data-theme='gray'] {
+  --canvas: #f4f4f3;
+  --surface: #ffffff;
+  --sidebar: #ececea;
+  --ink: #2c2c2a;
+  --muted: #6f6f6b;
+  --faint: #9d9d97;
+  --line: #e2e2df;
+  --line-strong: #d3d3cf;
+  color-scheme: light;
+}
+
+:root[data-theme='dark'] {
+  --canvas: #1b1a18;
+  --surface: #232220;
+  --sidebar: #1f1e1c;
+  --ink: #e8e4dc;
+  --muted: #a39c91;
+  --faint: #6f695f;
+  --line: #33312d;
+  --line-strong: #45423c;
+  --brand: #9585f2;
+  --brand-soft: #2a2740;
+  --danger: #e07a63;
+  --ok: #6fb18c;
+  color-scheme: dark;
 }
 
 * {
@@ -106,14 +150,17 @@ button {
   outline: none;
   min-height: 55vh;
   font-family: 'Noto Serif SC', 'Songti SC', Georgia, serif;
-  font-size: 18px;
-  line-height: 1.95;
-  color: #302e2b;
+  font-size: var(--editor-font-size);
+  line-height: var(--editor-line-height);
+  color: var(--ink);
   letter-spacing: 0.01em;
+  max-inline-size: var(--editor-width);
+  margin-inline: auto;
 }
 
 .wen-editor .tiptap p {
-  margin: 0 0 1.05em;
+  margin: 0 0 var(--editor-para-spacing, 1.05em);
+  text-indent: var(--editor-indent);
 }
 
 .wen-editor .tiptap h1,

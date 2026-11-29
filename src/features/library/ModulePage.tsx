@@ -7,6 +7,7 @@ import { InspirationsPage } from '@/features/library/InspirationsPage';
 import { BoardsPage } from '@/features/library/BoardsPage';
 import { ImportExportPage } from '@/features/library/ImportExportPage';
 import { SearchPage } from '@/features/library/SearchPage';
+import { ExtrasPage } from '@/features/library/ExtrasPage';
 
 export function ModulePage({ section }: { section: string }) {
   switch (section) {
@@ -24,6 +25,8 @@ export function ModulePage({ section }: { section: string }) {
       return <InspirationsPage />;
     case 'boards':
       return <BoardsPage />;
+    case 'extras':
+      return <ExtrasPage />;
     case 'search':
       return <SearchPage />;
     case 'io':

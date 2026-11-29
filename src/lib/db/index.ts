@@ -195,6 +195,71 @@ export interface LocalRelationship {
   dirty: 0 | 1;
 }
 
+export interface LocalInspirationUsage {
+  id: string;
+  inspiration_id: string;
+  user_id: string;
+  project_id: string | null;
+  document_id: string | null;
+  used_at: string;
+  note_ct: string | null;
+  dirty: 0 | 1;
+}
+
+export interface LocalCharacterAlias {
+  id: string;
+  project_id: string;
+  owner_id: string;
+  character_id: string;
+  alias_ct: string;
+  kind_ct: string | null;
+  is_primary: 0 | 1;
+  created_at: string;
+  updated_at: string;
+  deleted_at: string | null;
+  dirty: 0 | 1;
+}
+
+export interface LocalWritingPlanItem {
+  id: string;
+  plan_id: string;
+  project_id: string;
+  owner_id: string;
+  document_id: string | null;
+  title_ct: string;
+  target_words: number | null;
+  due_date: string | null;
+  status: 'planned' | 'writing' | 'done' | 'skipped';
+  sort_order: number;
+  created_at: string;
+  updated_at: string;
+  dirty: 0 | 1;
+}
+
+export interface LocalProjectLink {
+  id: string;
+  project_id: string;
+  target_project_id: string;
+  owner_id: string;
+  link_type: 'story_time' | 'document';
+  target_document_id: string | null;
+  story_time_ct: string | null;
+  note_ct: string | null;
+  created_at: string;
+  dirty: 0 | 1;
+}
+
+export interface LocalBoardVersion {
+  id: string;
+  board_id: string;
+  project_id: string;
+  owner_id: string;
+  label_ct: string | null;
+  scene_ct: string;
+  created_at: string;
+  dirty: 0 | 1;
+}
+
 class WenDatabase extends Dexie {
   keyMaterial!: EntityTable<KeyMaterial, 'id'>;
   projects!: EntityTable<LocalProject, 'id'>;
@@ -209,6 +274,11 @@ class WenDatabase extends Dexie {
   writingLogs!: EntityTable<LocalWritingLog, 'id'>;
   documentVersions!: EntityTable<LocalDocumentVersion, 'id'>;
   relationships!: EntityTable<LocalRelationship, 'id'>;
+  inspirationUsages!: EntityTable<LocalInspirationUsage, 'id'>;
+  characterAliases!: EntityTable<LocalCharacterAlias, 'id'>;
+  writingPlanItems!: EntityTable<LocalWritingPlanItem, 'id'>;
+  projectLinks!: EntityTable<LocalProjectLink, 'id'>;
+  boardVersions!: EntityTable<LocalBoardVersion, 'id'>;
 
   constructor() {
     super('wen');
@@ -244,6 +314,13 @@ class WenDatabase extends Dexie {
       writingLogs: 'id, project_id, owner_id, log_date',
       documentVersions: 'id, document_id, project_id, created_at',
       relationships: 'id, project_id, from_character_id, to_character_id, updated_at, deleted_at',
+    });
+    this.version(4).stores({
+      inspirationUsages: 'id, inspiration_id, user_id, project_id, document_id',
+      characterAliases: 'id, project_id, character_id, updated_at, deleted_at',
+      writingPlanItems: 'id, plan_id, project_id, status, sort_order',
+      projectLinks: 'id, project_id, target_project_id',
+      boardVersions: 'id, board_id, project_id, created_at',
     });
   }
 }

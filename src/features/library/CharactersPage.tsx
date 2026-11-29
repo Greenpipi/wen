@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import clsx from 'clsx';
-import { Plus, Trash2, UserRound } from 'lucide-react';
+import { Plus, Trash2, UserRound, X } from 'lucide-react';
 import { useWorkspace } from '@/features/workspace/WorkspaceContext';
 import { useAuth } from '@/features/auth/AuthContext';
 import {
@@ -16,6 +16,16 @@ import {
   type DecryptedRelationship,
 } from '@/lib/db/library';
 import type { RelationshipCategory } from '@/lib/db';
+import { loadDocument } from '@/lib/db/repo';
+import {
+  buildAppearanceIndex,
+  createCharacterAlias,
+  deleteCharacterAlias,
+  listCharacterAliases,
+  listProjectAliases,
+  type AppearanceEntry,
+  type DecryptedAlias,
+} from '@/lib/db/extras';
 import { EmptyState, EncryptedTag, ModuleBody, ModuleHeader, FieldRow } from '@/features/library/LibraryUI';
 
 const CATEGORY_LABEL: Record<RelationshipCategory, string> = {
@@ -44,10 +54,14 @@ const PROFILE_FIELDS: { key: keyof CharacterProfile; label: string; multiline?: 
 ];
 
 export function CharactersPage() {
-  const { project, key, markSyncing } = useWorkspace();
+  const { project, docs, key, markSyncing, selectDoc } = useWorkspace();
   const { ownerId } = useAuth();
   const [list, setList] = useState<DecryptedCharacter[]>([]);
   const [relationships, setRelationships] = useState<DecryptedRelationship[]>([]);
+  const [aliases, setAliases] = useState<DecryptedAlias[]>([]);
+  const [aliasInput, setAliasInput] = useState('');
+  const [appearance, setAppearance] = useState<AppearanceEntry | null>(null);
+  const [scanning, setScanning] = useState(false);
   const [relTarget, setRelTarget] = useState('');
   const [relLabel, setRelLabel] = useState('');
   const [relCategory, setRelCategory] = useState<RelationshipCategory>('other');
@@ -78,7 +92,66 @@ export function CharactersPage() {
     setDraft(item ? { name: item.name, profile: { ...item.profile } } : null);
     setRelTarget('');
     setRelLabel('');
+    setAppearance(null);
   }, [selectedId, list]);
+
+  useEffect(() => {
+    let active = true;
+    if (!key || !selectedId) {
+      setAliases([]);
+      return;
+    }
+    (async () => {
+      const next = await listCharacterAliases(key, selectedId);
+      if (active) setAliases(next);
+    })();
+    return () => {
+      active = false;
+    };
+  }, [key, selectedId]);
+
+  async function addAlias() {
+    if (!key || !project || !selectedId || !aliasInput.trim()) return;
+    const created = await createCharacterAlias(key, {
+      projectId: project.id,
+      ownerId,
+      characterId: selectedId,
+      alias: aliasInput.trim(),
+    });
+    setAliases((prev) => [...prev, created]);
+    setAliasInput('');
+    markSyncing();
+  }
+
+  async function removeAlias(id: string) {
+    await deleteCharacterAlias(id);
+    setAliases((prev) => prev.filter((row) => row.id !== id));
+    markSyncing();
+  }
+
+  async function scanAppearance() {
+    if (!key || !project || !selectedId) return;
+    setScanning(true);
+    try {
+      const strip = (html: string) => html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
+      const docTexts: { id: string; title: string; text: string }[] = [];
+      for (const doc of docs) {
+        if (doc.type === 'part') continue;
+        const loaded = await loadDocument(key, doc.id);
+        docTexts.push({ id: doc.id, title: doc.title, text: strip(loaded?.content ?? '') });
+      }
+      const projectAliases = await listProjectAliases(key, project.id);
+      const characters = list.map((row) => ({
+        id: row.id,
+        name: row.name,
+        aliases: projectAliases.filter((alias) => alias.characterId === row.id).map((alias) => alias.alias),
+      }));
+      const index = buildAppearanceIndex(docTexts, characters);
+      setAppearance(index.get(selectedId) ?? { count: 0, firstDocumentId: null, firstTitle: '', perDocument: [] });
+    } finally {
+      setScanning(false);
+    }
+  }
 
   useEffect(() => {
     let active = true;
@@ -266,6 +339,75 @@ export function CharactersPage() {
                     </FieldRow>
                   </div>
                 ))}
+              </div>
+
+              <div className="mt-5 border-t border-line pt-4">
+                <div className="field-label">别名</div>
+                <div className="mb-2 flex flex-wrap gap-1.5">
+                  {aliases.length ? (
+                    aliases.map((alias) => (
+                      <span key={alias.id} className="inline-flex items-center gap-1 rounded-full border border-line bg-white px-2 py-0.5 text-[11px] text-muted">
+                        {alias.alias}
+                        <button type="button" className="text-faint hover:text-danger" onClick={() => void removeAlias(alias.id)}>
+                          <X size={9} />
+                        </button>
+                      </span>
+                    ))
+                  ) : (
+                    <span className="text-[11px] text-faint">还没有别名。别名会参与出场统计。</span>
+                  )}
+                </div>
+                <div className="flex gap-1.5">
+                  <input
+                    className="input h-7 min-w-[120px] flex-1 py-0 text-[11px]"
+                    placeholder="添加别名，如小名、称号"
+                    value={aliasInput}
+                    onChange={(event) => setAliasInput(event.target.value)}
+                    onKeyDown={(event) => {
+                      if (event.key === 'Enter') void addAlias();
+                    }}
+                  />
+                  <button className="btn h-7 px-2 text-[11px]" disabled={!aliasInput.trim()} onClick={() => void addAlias()}>
+                    添加
+                  </button>
+                </div>
+              </div>
+
+              <div className="mt-5 border-t border-line pt-4">
+                <div className="mb-2 flex items-center justify-between">
+                  <span className="field-label mb-0">出场</span>
+                  <button
+                    type="button"
+                    className="rounded px-1.5 py-0.5 text-[10px] text-muted hover:bg-black/5"
+                    onClick={() => void scanAppearance()}
+                  >
+                    {scanning ? '扫描中…' : '扫描出场'}
+                  </button>
+                </div>
+                {appearance ? (
+                  appearance.count > 0 ? (
+                    <div className="space-y-1">
+                      <div className="text-[10px] text-faint">
+                        共提及 {appearance.count} 次，首次出现在「{appearance.firstTitle}」
+                      </div>
+                      {appearance.perDocument.slice(0, 8).map((hit) => (
+                        <button
+                          key={hit.documentId}
+                          type="button"
+                          onClick={() => selectDoc(hit.documentId)}
+                          className="flex w-full items-center justify-between rounded-md border border-line bg-[#fbfaf8] px-2.5 py-1.5 text-left text-[11px] hover:border-line-strong"
+                        >
+                          <span className="truncate text-ink">{hit.title}</span>
+                          <span className="shrink-0 text-faint">{hit.count} 次</span>
+                        </button>
+                      ))}
+                    </div>
+                  ) : (
+                    <p className="text-[11px] text-faint">正文里还没有出现这个名字或别名。</p>
+                  )
+                ) : (
+                  <p className="text-[11px] text-faint">点「扫描出场」统计这个角色在正文中出现的章节。扫描只在本机进行。</p>
+                )}
               </div>
 
               <div className="mt-5 border-t border-line pt-4">

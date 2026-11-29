@@ -264,3 +264,60 @@ export function downloadFile(filename: string, content: string, mime: string): v
   anchor.remove();
   window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
+
+function splitByHeadings(html: string): ImportedChapter[] {
+  const doc = new DOMParser().parseFromString(html, 'text/html');
+  const chapters: ImportedChapter[] = [];
+  let title = '';
+  let buffer: string[] = [];
+  const flush = () => {
+    const content = buffer.join('').trim();
+    if (title || content) chapters.push({ title: title || `第 ${chapters.length + 1} 章`, content, notes: '' });
+    buffer = [];
+  };
+  for (const node of Array.from(doc.body.childNodes)) {
+    if (node instanceof HTMLElement && (node.tagName === 'H1' || node.tagName === 'H2')) {
+      flush();
+      title = node.textContent?.trim() ?? '';
+    } else {
+      const wrapper = document.createElement('div');
+      wrapper.appendChild(node.cloneNode(true));
+      buffer.push(sanitizeHtml(wrapper));
+    }
+  }
+  flush();
+  return chapters.filter((item) => item.content || item.title);
+}
+
+export async function parseDocx(buffer: ArrayBuffer): Promise<ImportedChapter[]> {
+  const { default: mammoth } = await import('mammoth/mammoth.browser');
+  const result = await mammoth.convertToHtml({ arrayBuffer: buffer });
+  const chapters = splitByHeadings(result.value);
+  return chapters.length ? chapters : [{ title: '导入的文档', content: sanitizeHtml(new DOMParser().parseFromString(result.value, 'text/html').body), notes: '' }];
+}
+
+export async function parseEpub(buffer: ArrayBuffer): Promise<{ title?: string; chapters: ImportedChapter[] }> {
+  const { default: JSZip } = await import('jszip');
+  const zip = await JSZip.loadAsync(buffer);
+  const chapters: ImportedChapter[] = [];
+  let workTitle: string | undefined;
+
+  const htmlFiles = Object.keys(zip.files)
+    .filter((name) => /\.x?html?$/i.test(name) && !/nav|toc|cover|title\.page/i.test(name))
+    .sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+
+  for (const name of htmlFiles) {
+    const text = await zip.files[name].async('text');
+    const doc = new DOMParser().parseFromString(text, 'text/html');
+    if (!workTitle) {
+      workTitle = doc.querySelector('h1')?.textContent?.trim() || doc.title?.trim() || undefined;
+    }
+    const heading = doc.querySelector('h1, h2')?.textContent?.trim();
+    const content = sanitizeHtml(doc.body);
+    if (content.trim() || heading) {
+      chapters.push({ title: heading || doc.title?.trim() || `第 ${chapters.length + 1} 节`, content, notes: '' });
+    }
+  }
+
+  return { title: workTitle, chapters };
+}

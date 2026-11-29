@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import clsx from 'clsx';
-import { ArrowRight, BookOpen, Lightbulb, Target, Wrench, Anchor } from 'lucide-react';
+import { ArrowRight, BookOpen, Check, Lightbulb, ListChecks, Target, Trash2, Wrench, Anchor } from 'lucide-react';
 import { useWorkspace } from '@/features/workspace/WorkspaceContext';
 import { useAuth } from '@/features/auth/AuthContext';
 import {
@@ -16,6 +16,13 @@ import {
   type DecryptedPlan,
 } from '@/lib/db/library';
 import type { LocalWritingLog } from '@/lib/db';
+import {
+  createPlanItem,
+  deletePlanItem,
+  listPlanItems,
+  updatePlanItem,
+  type DecryptedPlanItem,
+} from '@/lib/db/extras';
 import { ModuleBody, ModuleHeader } from '@/features/library/LibraryUI';
 
 function StatCard({ label, value, hint }: { label: string; value: string; hint?: string }) {
@@ -55,17 +62,22 @@ export function TodayPage() {
   const [ideas, setIdeas] = useState<DecryptedInspiration[]>([]);
   const [dailyDraft, setDailyDraft] = useState('');
   const [totalDraft, setTotalDraft] = useState('');
+  const [items, setItems] = useState<DecryptedPlanItem[]>([]);
+  const [itemTitle, setItemTitle] = useState('');
+  const [itemTarget, setItemTarget] = useState('');
+  const [itemDue, setItemDue] = useState('');
 
   useEffect(() => {
     let active = true;
     if (!key || !project) return;
     (async () => {
-      const [nextPlan, log, annotations, foreshadows, history] = await Promise.all([
+      const [nextPlan, log, annotations, foreshadows, history, planItems] = await Promise.all([
         getActivePlan(key, project.id),
         getTodayLog(project.id),
         listAnnotations(key, project.id),
         listForeshadows(key, project.id),
         listWritingLogs(project.id, 30),
+        listPlanItems(key, project.id),
       ]);
       if (!active) return;
       setPlan(nextPlan);
@@ -73,6 +85,7 @@ export function TodayPage() {
       setPatchCount(annotations.filter((row) => row.kind === 'patch' && row.status === 'open').length);
       setForeshadowCount(foreshadows.filter((row) => row.status === 'planted').length);
       setLogs(history);
+      setItems(planItems);
       setDailyDraft(nextPlan?.dailyTarget ? String(nextPlan.dailyTarget) : '');
       setTotalDraft(nextPlan?.totalTarget ? String(nextPlan.totalTarget) : '');
     })();
@@ -114,6 +127,45 @@ export function TodayPage() {
     });
     setPlan(saved);
     markSyncing();
+  }
+
+  async function addItem() {
+    if (!key || !project || !itemTitle.trim()) return;
+    let currentPlan = plan;
+    if (!currentPlan) {
+      currentPlan = await savePlan(key, {
+        projectId: project.id,
+        ownerId,
+        dailyTarget: dailyDraft.trim() ? Number(dailyDraft) : null,
+        totalTarget: totalDraft.trim() ? Number(totalDraft) : null,
+      });
+      setPlan(currentPlan);
+    }
+    const created = await createPlanItem(key, {
+      planId: currentPlan.id,
+      projectId: project.id,
+      ownerId,
+      title: itemTitle.trim(),
+      targetWords: itemTarget.trim() ? Number(itemTarget) : null,
+      dueDate: itemDue || null,
+      sortOrder: items.length,
+    });
+    setItems((prev) => [...prev, created]);
+    setItemTitle('');
+    setItemTarget('');
+    setItemDue('');
+    markSyncing();
+  }
+
+  async function toggleItem(item: DecryptedPlanItem) {
+    const status = item.status === 'done' ? 'planned' : 'done';
+    await updatePlanItem(item.id, { status });
+    setItems((prev) => prev.map((row) => (row.id === item.id ? { ...row, status } : row)));
+  }
+
+  async function removeItem(id: string) {
+    await deletePlanItem(id);
+    setItems((prev) => prev.filter((row) => row.id !== id));
   }
 
   const recent = logs.slice(0, 14).reverse();
@@ -161,6 +213,75 @@ export function TodayPage() {
             />
             <button className="btn h-7 px-2.5 text-[11px]" onClick={() => void saveTargets()}>
               保存目标
+            </button>
+          </div>
+        </div>
+
+        <div className="mt-4 rounded-lg border border-line bg-white p-4">
+          <div className="mb-3 flex items-center justify-between">
+            <span className="inline-flex items-center gap-1.5 text-[12px] font-medium text-ink">
+              <ListChecks size={14} className="text-[#8a8378]" /> 写作计划项
+            </span>
+            <span className="text-[10px] text-faint">
+              {items.filter((item) => item.status === 'done').length}/{items.length} 完成
+            </span>
+          </div>
+          {items.length > 0 ? (
+            <div className="mb-2 space-y-1">
+              {items.map((item) => (
+                <div key={item.id} className="flex items-center gap-2 rounded-md border border-line bg-[#fbfaf8] px-2.5 py-1.5">
+                  <button
+                    type="button"
+                    onClick={() => void toggleItem(item)}
+                    className={
+                      item.status === 'done'
+                        ? 'flex h-4 w-4 items-center justify-center rounded bg-[#3f7d5c] text-white'
+                        : 'h-4 w-4 rounded border border-line-strong'
+                    }
+                  >
+                    {item.status === 'done' && <Check size={10} />}
+                  </button>
+                  <span className={item.status === 'done' ? 'min-w-0 flex-1 truncate text-[12px] text-faint line-through' : 'min-w-0 flex-1 truncate text-[12px] text-ink'}>
+                    {item.title}
+                  </span>
+                  {item.targetWords ? <span className="shrink-0 text-[10px] text-faint">{item.targetWords} 字</span> : null}
+                  {item.dueDate ? <span className="shrink-0 text-[10px] text-faint">{item.dueDate}</span> : null}
+                  <button
+                    type="button"
+                    title="删除"
+                    className="shrink-0 rounded p-0.5 text-[#9a9188] hover:bg-black/5 hover:text-danger"
+                    onClick={() => void removeItem(item.id)}
+                  >
+                    <Trash2 size={11} />
+                  </button>
+                </div>
+              ))}
+            </div>
+          ) : (
+            <p className="mb-2 text-[11px] text-faint">把接下来要写的章节列成计划项，今天只做眼前这一件。</p>
+          )}
+          <div className="flex flex-wrap items-center gap-1.5">
+            <input
+              className="input h-7 min-w-[140px] flex-1 py-0 text-[11px]"
+              placeholder="计划项，例如：写完第二章对峙"
+              value={itemTitle}
+              onChange={(event) => setItemTitle(event.target.value)}
+            />
+            <input
+              className="input h-7 w-20 py-0 text-[11px]"
+              inputMode="numeric"
+              placeholder="目标字数"
+              value={itemTarget}
+              onChange={(event) => setItemTarget(event.target.value)}
+            />
+            <input
+              type="date"
+              className="input h-7 w-auto py-0 text-[11px]"
+              value={itemDue}
+              onChange={(event) => setItemDue(event.target.value)}
+            />
+            <button className="btn h-7 px-2 text-[11px]" disabled={!itemTitle.trim()} onClick={() => void addItem()}>
+              添加
             </button>
           </div>
         </div>

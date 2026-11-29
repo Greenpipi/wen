@@ -1,6 +1,6 @@
 import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import clsx from 'clsx';
-import { PenTool, Plus, Trash2, Users } from 'lucide-react';
+import { History, PenTool, Plus, Trash2, Users } from 'lucide-react';
 import { useWorkspace } from '@/features/workspace/WorkspaceContext';
 import { useAuth } from '@/features/auth/AuthContext';
 import {
@@ -16,6 +16,11 @@ import {
   type DecryptedBoard,
 } from '@/lib/db/library';
 import { EmptyState, EncryptedTag, ModuleBody, ModuleHeader } from '@/features/library/LibraryUI';
+import {
+  getBoardVersionScene,
+  listBoardVersions,
+  snapshotBoard,
+} from '@/lib/db/extras';
 
 const Excalidraw = lazy(async () => {
   const mod = await import('@excalidraw/excalidraw');
@@ -30,6 +35,8 @@ export function BoardsPage() {
   const [scene, setScene] = useState<BoardScene | null>(null);
   const [title, setTitle] = useState('');
   const [loadingScene, setLoadingScene] = useState(false);
+  const [versionOpen, setVersionOpen] = useState(false);
+  const [versions, setVersions] = useState<{ id: string; createdAt: string }[]>([]);
   const sceneRef = useRef<BoardScene | null>(null);
   const boardIdRef = useRef<string | null>(null);
   const timer = useRef<number | null>(null);
@@ -56,6 +63,26 @@ export function BoardsPage() {
     if (!id || !current) return;
     dirtyRef.current = false;
     await saveBoardScene(key, id, current);
+    if (project) {
+      await snapshotBoard(key, { id, projectId: project.id, ownerId, scene: current }, '自动快照');
+    }
+    markSyncing();
+  }
+
+  async function openVersions() {
+    setVersionOpen((value) => !value);
+    if (selectedId) setVersions(await listBoardVersions(selectedId));
+  }
+
+  async function restoreVersion(versionId: string) {
+    if (!key || !selectedId) return;
+    if (!window.confirm('用这个版本覆盖当前画板？')) return;
+    const loaded = await getBoardVersionScene(key, versionId);
+    if (!loaded) return;
+    await saveBoardScene(key, selectedId, loaded);
+    sceneRef.current = loaded;
+    setScene(loaded);
+    setVersionOpen(false);
     markSyncing();
   }
 
@@ -307,6 +334,34 @@ export function BoardsPage() {
                   onBlur={(event) => void commitTitle(event.target.value)}
                 />
                 <span className="text-[10px] text-faint">自动保存</span>
+                <div className="relative">
+                  <button
+                    type="button"
+                    className="inline-flex items-center gap-1 rounded px-1.5 py-1 text-[10px] text-muted hover:bg-black/5"
+                    onClick={() => void openVersions()}
+                  >
+                    <History size={12} /> 版本
+                  </button>
+                  {versionOpen && (
+                    <div className="wen-fade absolute right-0 top-7 z-40 w-[190px] rounded-lg border border-line bg-surface p-1.5 shadow-[0_12px_32px_rgba(30,25,20,0.16)]">
+                      {versions.length ? (
+                        versions.slice(0, 8).map((version) => (
+                          <button
+                            key={version.id}
+                            type="button"
+                            className="flex w-full items-center justify-between rounded px-2 py-1.5 text-left text-[11px] text-muted hover:bg-black/5"
+                            onClick={() => void restoreVersion(version.id)}
+                          >
+                            <span>{new Date(version.createdAt).toLocaleString('zh-CN', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' })}</span>
+                            <span className="text-[10px] text-brand">恢复</span>
+                          </button>
+                        ))
+                      ) : (
+                        <div className="px-2 py-3 text-center text-[10px] text-faint">还没有版本，编辑后会自动留存</div>
+                      )}
+                    </div>
+                  )}
+                </div>
                 <button
                   type="button"
                   title="删除画板"

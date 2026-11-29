@@ -46,6 +46,7 @@ const NAV_ITEMS = [
   { icon: Wrench, label: '补丁', key: 'patches' },
   { icon: Lightbulb, label: '灵感', key: 'inspirations' },
   { icon: PenTool, label: '画板', key: 'boards' },
+  { icon: BookOpen, label: '番外', key: 'extras' },
   { icon: Download, label: '导入导出', key: 'io' },
 ] as const;
 

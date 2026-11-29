@@ -3,6 +3,7 @@ import { formatDistanceToNow } from 'date-fns';
 import { zhCN } from 'date-fns/locale';
 import { ChevronRight, Menu } from 'lucide-react';
 import { useWorkspace } from '@/features/workspace/WorkspaceContext';
+import { SettingsPopover } from '@/features/settings/SettingsPopover';
 
 const TYPE_LABEL: Record<string, string> = {
   part: '卷',
@@ -77,6 +78,7 @@ export function PageHeader({ onOpenSidebar }: { onOpenSidebar: () => void }) {
           )}
         </div>
         <SaveBadge />
+        <SettingsPopover />
       </div>
 
       {current && (

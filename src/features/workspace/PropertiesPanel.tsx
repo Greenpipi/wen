@@ -11,6 +11,7 @@ import {
   type DecryptedVersion,
 } from '@/lib/db/library';
 import type { DocMeta } from '@/lib/db/repo';
+import { InspirationsPanel } from '@/features/workspace/InspirationsPanel';
 
 const STATUS_OPTIONS: { value: string; label: string }[] = [
   { value: '', label: '未设置' },
@@ -254,6 +255,8 @@ export function PropertiesPanel() {
             <p className="text-[10px] leading-4 text-faint">还没有版本快照。每 10 分钟会自动保存一次，也可以点上方手动保存。</p>
           )}
         </div>
+
+        <InspirationsPanel />
 
         <div className="mt-5 border-t border-line pt-4 text-[10px] leading-5 text-faint">
           <div className="flex justify-between">

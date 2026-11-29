@@ -4,6 +4,7 @@ import { VaultProvider, useVault } from '@/features/auth/VaultContext';
 import { AuthScreen } from '@/features/auth/AuthScreen';
 import { RecoveryCodeScreen, VaultSetup, VaultUnlock } from '@/features/auth/VaultGate';
 import { Splash } from '@/components/Brand';
+import { WritingSettingsProvider } from '@/features/settings/WritingSettings';
 import { HomePage } from '@/features/workspace/HomePage';
 import { WorkspacePage } from '@/features/workspace/WorkspacePage';
 import { appBase } from '@/lib/config';
@@ -30,17 +31,19 @@ export default function App() {
   return (
     <AuthProvider>
       <VaultProvider>
-        <BrowserRouter basename={basename()}>
-          <Routes>
-            <Route element={<AppGate />}>
-              <Route path="/" element={<HomePage />} />
-              <Route path="/p/:projectId" element={<WorkspacePage />} />
-              <Route path="/p/:projectId/d/:docId" element={<WorkspacePage />} />
-              <Route path="/p/:projectId/x/:section" element={<WorkspacePage />} />
-              <Route path="*" element={<Navigate to="/" replace />} />
-            </Route>
-          </Routes>
-        </BrowserRouter>
+        <WritingSettingsProvider>
+          <BrowserRouter basename={basename()}>
+            <Routes>
+              <Route element={<AppGate />}>
+                <Route path="/" element={<HomePage />} />
+                <Route path="/p/:projectId" element={<WorkspacePage />} />
+                <Route path="/p/:projectId/d/:docId" element={<WorkspacePage />} />
+                <Route path="/p/:projectId/x/:section" element={<WorkspacePage />} />
+                <Route path="*" element={<Navigate to="/" replace />} />
+              </Route>
+            </Routes>
+          </BrowserRouter>
+        </WritingSettingsProvider>
       </VaultProvider>
     </AuthProvider>
   );
