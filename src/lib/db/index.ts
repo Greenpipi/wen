@@ -331,6 +331,10 @@ class WenDatabase extends Dexie {
       documentVersions: 'id, document_id, project_id, owner_id, created_at',
       boardVersions: 'id, board_id, project_id, owner_id, created_at',
     });
+    // v6：补上 documents.owner_id 索引，pushDirty 依赖它筛选待同步文档
+    this.version(6).stores({
+      documents: 'id, project_id, owner_id, parent_id, sort_order, updated_at, deleted_at',
+    });
   }
 }
 
