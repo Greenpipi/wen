@@ -139,6 +139,27 @@ export function CorkboardPage() {
 
   const containerType = containerId === 'root' ? null : docs.find((doc) => doc.id === containerId)?.type ?? null;
   const newType = containerType === 'chapter' ? 'scene' : 'chapter';
+  const selectedCard = cards.find((card) => card.doc.id === selected) ?? null;
+  // 已选卡片可移动的目标：场景 → 章；章 → 卷或顶层
+  const destinations = useMemo(() => {
+    if (!selectedCard) return [];
+    if (selectedCard.doc.type === 'scene') {
+      return docs
+        .filter((doc) => doc.type === 'chapter' && doc.id !== selectedCard.doc.parentId)
+        .sort(bySort)
+        .map((doc) => ({ id: doc.id, label: doc.title || '未命名章' }));
+    }
+    if (selectedCard.doc.type === 'chapter') {
+      return [
+        ...docs
+          .filter((doc) => doc.type === 'part' && doc.id !== selectedCard.doc.parentId)
+          .sort(bySort)
+          .map((doc) => ({ id: doc.id, label: `卷 · ${doc.title || '未命名'}` })),
+        ...(selectedCard.doc.parentId ? [{ id: '__root__', label: '移到顶层' }] : []),
+      ];
+    }
+    return [];
+  }, [selectedCard, docs]);
   const bgStyle = useMemo<CSSProperties>(() => {
     if (background === 'image' && bgImage) {
       return {
@@ -272,6 +293,38 @@ export function CorkboardPage() {
           </>
         }
       />
+
+      {selectedCard && (
+        <div className="flex flex-wrap items-center gap-2 border-b border-line bg-surface px-5 py-2 text-[11px]">
+          <span className="min-w-0 truncate text-muted">
+            已选：<span className="text-ink">{selectedCard.doc.title || '未命名'}</span>
+          </span>
+          <button className="btn px-2 py-1 text-[11px]" onClick={() => selectDoc(selectedCard.doc.id)}>
+            打开
+          </button>
+          {destinations.length > 0 && (
+            <label className="ml-auto flex items-center gap-1 text-faint">
+              移动到
+              <select
+                className="h-7 rounded border border-line bg-surface px-1 text-[11px] text-ink outline-none"
+                value=""
+                onChange={(event) => {
+                  const next = event.target.value;
+                  if (!next) return;
+                  void moveDoc(selectedCard.doc.id, next === '__root__' ? null : next, null).then(() => setSelected(null));
+                }}
+              >
+                <option value="">选择目标…</option>
+                {destinations.map((item) => (
+                  <option key={item.id} value={item.id}>
+                    {item.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+        </div>
+      )}
 
       <div
         className="min-h-0 flex-1 overflow-y-auto"
