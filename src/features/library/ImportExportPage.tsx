@@ -17,6 +17,12 @@ import {
 } from '@/lib/io';
 import { useWorkspace } from '@/features/workspace/WorkspaceContext';
 import { useAuth } from '@/features/auth/AuthContext';
+import {
+  pullProjectDocuments,
+  pullProjectLibrary,
+  pullProjects,
+  pushDirty,
+} from '@/lib/sync';
 import { EncryptedTag, ModuleBody, ModuleHeader } from '@/features/library/LibraryUI';
 
 interface BackupDocument {
@@ -49,6 +55,8 @@ export function ImportExportPage() {
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [syncing, setSyncing] = useState(false);
+  const [syncMessage, setSyncMessage] = useState<string | null>(null);
   const fileRef = useRef<HTMLInputElement | null>(null);
 
   const exportable = useMemo(() => docs.filter((doc) => doc.type === 'chapter' || doc.type === 'scene' || doc.type === 'part'), [docs]);
@@ -245,6 +253,24 @@ export function ImportExportPage() {
     }
   }
 
+  async function runSync() {
+    if (!project || !ownerId) return;
+    setSyncing(true);
+    setSyncMessage(null);
+    try {
+      await pullProjects(ownerId);
+      await pullProjectDocuments(ownerId, project.id);
+      await pullProjectLibrary(ownerId, project.id);
+      const pushed = await pushDirty(ownerId);
+      await reloadDocs();
+      setSyncMessage(`同步完成：拉取已合并，推送 ${pushed} 条本地变更。`);
+    } catch (err) {
+      setSyncMessage(`同步失败：${err instanceof Error ? err.message : '未知错误'}`);
+    } finally {
+      setSyncing(false);
+    }
+  }
+
   return (
     <div className="flex min-h-0 flex-1 flex-col bg-canvas">
       <ModuleHeader
@@ -253,6 +279,21 @@ export function ImportExportPage() {
         actions={<EncryptedTag />}
       />
       <ModuleBody>
+        <section className="mb-4 rounded-lg border border-line bg-white p-4">
+          <div className="flex items-center justify-between">
+            <div>
+              <h2 className="text-[13px] font-medium text-ink">云同步</h2>
+              <p className="mt-1 text-[11px] leading-5 text-faint">
+                立即拉取云端密文并推送本地未同步的修改。换设备后打开同一作品会自动拉取，这里可手动触发一次。
+              </p>
+            </div>
+            <button className="btn h-8 shrink-0 px-3 text-[12px]" disabled={syncing} onClick={() => void runSync()}>
+              {syncing ? '同步中…' : '立即同步'}
+            </button>
+          </div>
+          {syncMessage && <div className="mt-3 rounded-md bg-[#f2f0ec] px-3 py-2 text-[11px] text-muted">{syncMessage}</div>}
+        </section>
+
         {message && <div className="mb-4 rounded-md bg-[#eef6f1] px-3 py-2 text-[12px] text-ok">{message}</div>}
         {error && <div className="mb-4 rounded-md bg-[#fbeeeb] px-3 py-2 text-[12px] text-danger">{error}</div>}
 
