@@ -4,6 +4,7 @@ import { Lock, Wrench, Anchor } from 'lucide-react';
 import { useWorkspace } from '@/features/workspace/WorkspaceContext';
 import { listAnnotationsForDocument, listCharacters, listForeshadows, listLocations, type DecryptedCharacter, type DecryptedLocation } from '@/lib/db/library';
 import type { DocMeta } from '@/lib/db/repo';
+import { loadDocument } from '@/lib/db/repo';
 import { InspirationsPanel } from '@/features/workspace/InspirationsPanel';
 
 const STATUS_OPTIONS: { value: string; label: string }[] = [
@@ -33,11 +34,13 @@ function Field({ label, children }: { label: string; children: React.ReactNode }
 }
 
 export function PropertiesPanel() {
-  const { current, updateDraft, key, project } = useWorkspace();
+  const { current, updateDraft, key, project, docs, selectDoc } = useWorkspace();
   const [patchCount, setPatchCount] = useState(0);
   const [foreshadowCount, setForeshadowCount] = useState(0);
   const [characters, setCharacters] = useState<DecryptedCharacter[]>([]);
   const [locations, setLocations] = useState<DecryptedLocation[]>([]);
+  const [backlinks, setBacklinks] = useState<{ id: string; title: string }[]>([]);
+  const [backlinksLoading, setBacklinksLoading] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -59,6 +62,28 @@ export function PropertiesPanel() {
       active = false;
     };
   }, [key, current, project]);
+
+  useEffect(() => {
+    let active = true;
+    if (!key || !current) return;
+    setBacklinksLoading(true);
+    (async () => {
+      const needle = `[[${current.title.trim()}]]`;
+      const found: { id: string; title: string }[] = [];
+      for (const doc of docs) {
+        if (doc.id === current.id) continue;
+        const loaded = await loadDocument(key, doc.id);
+        const text = (loaded?.content ?? '').replace(/<[^>]+>/g, ' ');
+        if (text.includes(needle)) found.push({ id: doc.id, title: doc.title });
+      }
+      if (!active) return;
+      setBacklinks(found);
+      setBacklinksLoading(false);
+    })();
+    return () => {
+      active = false;
+    };
+  }, [key, current?.id, current?.title, docs]);
 
   if (!current) {
     return (
@@ -241,6 +266,28 @@ export function PropertiesPanel() {
         </div>
 
         <InspirationsPanel />
+
+        <div className="mt-5 border-t border-line pt-4">
+          <div className="field-label">反向链接{backlinks.length ? ` · ${backlinks.length}` : ''}</div>
+          {backlinksLoading ? (
+            <p className="text-[10px] leading-4 text-faint">正在扫描反向链接…</p>
+          ) : backlinks.length ? (
+            <div className="space-y-1">
+              {backlinks.map((item) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => selectDoc(item.id)}
+                  className="flex w-full items-center gap-1.5 rounded-md border border-line bg-white px-2 py-1.5 text-left text-[11px] text-muted hover:border-line-strong"
+                >
+                  <span className="truncate">{item.title}</span>
+                </button>
+              ))}
+            </div>
+          ) : (
+            <p className="text-[10px] leading-4 text-faint">还没有其他文档用 [[{current.title}]] 链接到这里。</p>
+          )}
+        </div>
 
         <div className="mt-5 border-t border-line pt-4 text-[10px] leading-5 text-faint">
           <div className="flex justify-between">

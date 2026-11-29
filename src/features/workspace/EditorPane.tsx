@@ -23,6 +23,7 @@ import { loadDocument } from '@/lib/db/repo';
 import { createAnnotation, createForeshadow, listAnnotationsForDocument, listCharacters, type DecryptedAnnotation, type DecryptedCharacter } from '@/lib/db/library';
 import { buildSuggestItems, computeSuggest, SLASH_COMMANDS, type SuggestItem, type SuggestState } from '@/features/workspace/suggestions';
 import { createAnnotationExtension } from '@/features/workspace/annotationExtension';
+import { createPageLinkExtension } from '@/features/workspace/pageLinkExtension';
 import { countWords, readingMinutes } from '@/lib/text/wordCount';
 import { ContinuousEditor } from '@/features/workspace/ContinuousEditor';
 import { SaveBadge } from '@/features/workspace/PageHeader';
@@ -73,6 +74,10 @@ export function EditorPane() {
   charactersRef.current = characters;
   const allDocsRef = useRef(docs);
   allDocsRef.current = docs;
+  const pageLinkExtension = useMemo(
+    () => createPageLinkExtension(() => allDocsRef.current.map((doc) => ({ id: doc.id, title: doc.title }))),
+    [],
+  );
   const toastTimer = useRef<number | null>(null);
   const draftRef = useRef(updateDraft);
   draftRef.current = updateDraft;
@@ -123,6 +128,7 @@ export function EditorPane() {
       StarterKit.configure({ heading: { levels: [2, 3] } }),
       Placeholder.configure({ placeholder: '从这里开始写。别急，先让文字落下来…' }),
       annotationExtension,
+      pageLinkExtension,
     ],
     editorProps: {
       attributes: { class: 'tiptap' },
@@ -160,6 +166,13 @@ export function EditorPane() {
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key, current?.id, editor]);
+
+  // 文档标题变化时刷新 [[链接]] 的解析状态
+  useEffect(() => {
+    if (!editor) return;
+    editor.view.dispatch(editor.state.tr.setMeta('linkRefresh', true));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [editor, docs]);
 
   // 分屏参考：加载上一篇正文
   useEffect(() => {
@@ -305,7 +318,18 @@ export function EditorPane() {
       ) : (
       <div className="flex min-h-0 flex-1">
         <div className="min-h-0 flex-1 overflow-y-auto">
-          <div className="wen-editor mx-auto max-w-[760px] px-6 pb-40 pt-7 md:px-10">
+          <div
+            className="wen-editor mx-auto max-w-[760px] px-6 pb-40 pt-7 md:px-10"
+            onClick={(event) => {
+              const link = (event.target as HTMLElement).closest('[data-doc-id]') as HTMLElement | null;
+              const id = link?.getAttribute('data-doc-id');
+              if (id) {
+                event.preventDefault();
+                event.stopPropagation();
+                selectDoc(id);
+              }
+            }}
+          >
             <EditorContent editor={editor} />
           </div>
         </div>

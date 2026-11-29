@@ -234,6 +234,19 @@ button {
   text-decoration-color: #5c7f9a;
 }
 
+/* ---------- [[页面链接]] ---------- */
+.wen-editor .tiptap .doc-link {
+  color: var(--brand);
+  text-decoration: underline dotted;
+  text-decoration-thickness: 1.5px;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+.wen-editor .tiptap .doc-link-unresolved {
+  color: var(--danger);
+  text-decoration-style: dashed;
+}
+
 /* ---------- 动效 ---------- */
 @keyframes wen-fade-up {
   from {
