@@ -12,11 +12,14 @@ import {
   type LocalAnnotation,
   type LocalBoard,
   type LocalCharacter,
+  type LocalDocumentVersion,
   type LocalForeshadow,
   type LocalInspiration,
   type LocalLocation,
+  type LocalRelationship,
   type LocalWritingLog,
   type LocalWritingPlan,
+  type RelationshipCategory,
 } from '@/lib/db';
 
 /**
@@ -764,4 +767,211 @@ export async function getTodayLog(projectId: string): Promise<LocalWritingLog | 
 export async function listWritingLogs(projectId: string, limitDays = 30): Promise<LocalWritingLog[]> {
   const rows = await db.writingLogs.where('project_id').equals(projectId).toArray();
   return rows.sort((a, b) => b.log_date.localeCompare(a.log_date)).slice(0, limitDays);
+}
+
+// ---------------------------------------------------------------
+// 文档版本快照
+// ---------------------------------------------------------------
+export interface DecryptedVersion {
+  id: string;
+  documentId: string;
+  createdAt: string;
+  wordCount: number;
+  label: string;
+}
+
+const versionContentAad = (id: string) => `document_versions:${id}:content`;
+const versionMetaAad = (id: string) => `document_versions:${id}:meta`;
+const versionTitleAad = (id: string) => `document_versions:${id}:title`;
+
+const VERSION_LIMIT = 30;
+
+export async function snapshotDocument(
+  key: CryptoKey,
+  doc: {
+    id: string;
+    projectId: string;
+    ownerId: string;
+    title: string;
+    content: string;
+    meta: unknown;
+    wordCount: number;
+  },
+  label?: string,
+): Promise<boolean> {
+  if (!doc.content.trim()) return false;
+  const rows = await db.documentVersions.where('document_id').equals(doc.id).toArray();
+  const latest = rows.sort((a, b) => b.created_at.localeCompare(a.created_at))[0];
+  if (latest && latest.word_count === doc.wordCount) {
+    const prev = await decryptText(key, latest.content_ct, versionContentAad(latest.id));
+    if (prev === doc.content) return false;
+  }
+  const id = uuid();
+  const now = nowIso();
+  const row: LocalDocumentVersion = {
+    id,
+    document_id: doc.id,
+    project_id: doc.projectId,
+    owner_id: doc.ownerId,
+    title_ct: await encryptText(key, doc.title, versionTitleAad(id)),
+    content_ct: await encryptText(key, doc.content, versionContentAad(id)),
+    meta_ct: await encryptJson(key, doc.meta, versionMetaAad(id)),
+    word_count: doc.wordCount,
+    label_ct: label ? await encryptText(key, label, versionTitleAad(id)) : null,
+    created_at: now,
+    dirty: 1,
+  };
+  await db.documentVersions.put(row);
+
+  const all = [...rows, row].sort((a, b) => b.created_at.localeCompare(a.created_at));
+  if (all.length > VERSION_LIMIT) {
+    await db.documentVersions.bulkDelete(all.slice(VERSION_LIMIT).map((item) => item.id));
+  }
+  return true;
+}
+
+export async function listVersions(key: CryptoKey, documentId: string): Promise<DecryptedVersion[]> {
+  const rows = await db.documentVersions.where('document_id').equals(documentId).toArray();
+  const list = await Promise.all(
+    rows.map(async (row) => ({
+      id: row.id,
+      documentId: row.document_id,
+      createdAt: row.created_at,
+      wordCount: row.word_count,
+      label: (await decryptText(key, row.label_ct, versionTitleAad(row.id))) || '自动快照',
+    })),
+  );
+  return list.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+}
+
+export async function getVersionContent(
+  key: CryptoKey,
+  id: string,
+): Promise<{ content: string; title: string; meta: unknown } | null> {
+  const row = await db.documentVersions.get(id);
+  if (!row) return null;
+  return {
+    content: await decryptText(key, row.content_ct, versionContentAad(id)),
+    title: await decryptText(key, row.title_ct, versionTitleAad(id)),
+    meta: await decryptJson<unknown>(key, row.meta_ct, versionMetaAad(id)),
+  };
+}
+
+export async function deleteVersion(id: string): Promise<void> {
+  await db.documentVersions.delete(id);
+}
+
+// ---------------------------------------------------------------
+// 人物关系
+// ---------------------------------------------------------------
+export interface RelationshipMetrics {
+  intimacy?: number;
+  conflict?: number;
+}
+
+export interface DecryptedRelationship {
+  id: string;
+  projectId: string;
+  fromCharacterId: string;
+  toCharacterId: string;
+  label: string;
+  category: RelationshipCategory;
+  notes: string;
+  metrics: RelationshipMetrics;
+  isDirected: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+const relLabelAad = (id: string) => `relationships:${id}:label`;
+const relNotesAad = (id: string) => `relationships:${id}:notes`;
+const relMetricsAad = (id: string) => `relationships:${id}:metrics`;
+
+async function decryptRelationship(key: CryptoKey, row: LocalRelationship): Promise<DecryptedRelationship> {
+  return {
+    id: row.id,
+    projectId: row.project_id,
+    fromCharacterId: row.from_character_id,
+    toCharacterId: row.to_character_id,
+    label: await decryptText(key, row.label_ct, relLabelAad(row.id)),
+    category: (row.category_ct as RelationshipCategory) ?? 'other',
+    notes: await decryptText(key, row.notes_ct, relNotesAad(row.id)),
+    metrics: (await decryptJson<RelationshipMetrics>(key, row.metrics_ct, relMetricsAad(row.id))) ?? {},
+    isDirected: row.is_directed === 1,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  };
+}
+
+export async function listRelationships(key: CryptoKey, projectId: string): Promise<DecryptedRelationship[]> {
+  const rows = (await db.relationships.where('project_id').equals(projectId).toArray()).filter((row) => !row.deleted_at);
+  const list = await Promise.all(rows.map((row) => decryptRelationship(key, row)));
+  return list.sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+}
+
+export async function createRelationship(
+  key: CryptoKey,
+  input: {
+    projectId: string;
+    ownerId: string;
+    fromCharacterId: string;
+    toCharacterId: string;
+    label: string;
+    category?: RelationshipCategory;
+    notes?: string;
+    isDirected?: boolean;
+    metrics?: RelationshipMetrics;
+  },
+): Promise<DecryptedRelationship> {
+  const id = uuid();
+  const now = nowIso();
+  const row: LocalRelationship = {
+    id,
+    project_id: input.projectId,
+    owner_id: input.ownerId,
+    from_character_id: input.fromCharacterId,
+    to_character_id: input.toCharacterId,
+    label_ct: await encryptText(key, input.label, relLabelAad(id)),
+    category_ct: input.category ?? 'other',
+    notes_ct: input.notes ? await encryptText(key, input.notes, relNotesAad(id)) : null,
+    metrics_ct: await encryptJson(key, input.metrics ?? {}, relMetricsAad(id)),
+    is_directed: input.isDirected === false ? 0 : 1,
+    created_at: now,
+    updated_at: now,
+    deleted_at: null,
+    dirty: 1,
+  };
+  await db.relationships.put(row);
+  return decryptRelationship(key, row);
+}
+
+export async function updateRelationship(
+  key: CryptoKey,
+  id: string,
+  patch: {
+    label?: string;
+    category?: RelationshipCategory;
+    notes?: string;
+    isDirected?: boolean;
+    metrics?: RelationshipMetrics;
+  },
+): Promise<void> {
+  const row = await db.relationships.get(id);
+  if (!row) return;
+  await db.relationships.put({
+    ...row,
+    label_ct: patch.label !== undefined ? await encryptText(key, patch.label, relLabelAad(id)) : row.label_ct,
+    category_ct: patch.category ?? row.category_ct,
+    notes_ct: patch.notes !== undefined ? await encryptText(key, patch.notes, relNotesAad(id)) : row.notes_ct,
+    metrics_ct: patch.metrics !== undefined ? await encryptJson(key, patch.metrics, relMetricsAad(id)) : row.metrics_ct,
+    is_directed: patch.isDirected === undefined ? row.is_directed : patch.isDirected ? 1 : 0,
+    updated_at: nowIso(),
+    dirty: 1,
+  });
+}
+
+export async function deleteRelationship(id: string): Promise<void> {
+  const row = await db.relationships.get(id);
+  if (!row) return;
+  await db.relationships.put({ ...row, deleted_at: nowIso(), updated_at: nowIso(), dirty: 1 });
 }

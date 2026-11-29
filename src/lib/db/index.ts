@@ -155,6 +155,46 @@ export interface LocalWritingLog {
   dirty: 0 | 1;
 }
 
+export interface LocalDocumentVersion {
+  id: string;
+  document_id: string;
+  project_id: string;
+  owner_id: string;
+  title_ct: string | null;
+  content_ct: string;
+  meta_ct: string | null;
+  word_count: number;
+  label_ct: string | null;
+  created_at: string;
+  dirty: 0 | 1;
+}
+
+export type RelationshipCategory =
+  | 'family'
+  | 'romance'
+  | 'friendship'
+  | 'rivalry'
+  | 'mentorship'
+  | 'alliance'
+  | 'other';
+
+export interface LocalRelationship {
+  id: string;
+  project_id: string;
+  owner_id: string;
+  from_character_id: string;
+  to_character_id: string;
+  label_ct: string | null;
+  category_ct: string | null;
+  notes_ct: string | null;
+  metrics_ct: string | null;
+  is_directed: 0 | 1;
+  created_at: string;
+  updated_at: string;
+  deleted_at: string | null;
+  dirty: 0 | 1;
+}
+
 class WenDatabase extends Dexie {
   keyMaterial!: EntityTable<KeyMaterial, 'id'>;
   projects!: EntityTable<LocalProject, 'id'>;
@@ -167,6 +207,8 @@ class WenDatabase extends Dexie {
   inspirations!: EntityTable<LocalInspiration, 'id'>;
   writingPlans!: EntityTable<LocalWritingPlan, 'id'>;
   writingLogs!: EntityTable<LocalWritingLog, 'id'>;
+  documentVersions!: EntityTable<LocalDocumentVersion, 'id'>;
+  relationships!: EntityTable<LocalRelationship, 'id'>;
 
   constructor() {
     super('wen');
@@ -187,6 +229,21 @@ class WenDatabase extends Dexie {
       inspirations: 'id, user_id, status, captured_at, updated_at',
       writingPlans: 'id, project_id, owner_id, status',
       writingLogs: 'id, project_id, owner_id, log_date',
+    });
+    this.version(3).stores({
+      keyMaterial: '&id',
+      projects: 'id, owner_id, updated_at, deleted_at',
+      documents: 'id, project_id, parent_id, sort_order, updated_at, deleted_at',
+      characters: 'id, project_id, owner_id, sort_order, updated_at, deleted_at',
+      locations: 'id, project_id, owner_id, sort_order, updated_at, deleted_at',
+      annotations: 'id, project_id, document_id, owner_id, kind, status, updated_at, deleted_at',
+      foreshadows: 'id, project_id, owner_id, status, updated_at, deleted_at',
+      boards: 'id, project_id, owner_id, updated_at, deleted_at',
+      inspirations: 'id, user_id, status, captured_at, updated_at',
+      writingPlans: 'id, project_id, owner_id, status',
+      writingLogs: 'id, project_id, owner_id, log_date',
+      documentVersions: 'id, document_id, project_id, created_at',
+      relationships: 'id, project_id, from_character_id, to_character_id, updated_at, deleted_at',
     });
   }
 }

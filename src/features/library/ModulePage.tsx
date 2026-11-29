@@ -5,6 +5,8 @@ import { ForeshadowsPage } from '@/features/library/ForeshadowsPage';
 import { PatchesPage } from '@/features/library/PatchesPage';
 import { InspirationsPage } from '@/features/library/InspirationsPage';
 import { BoardsPage } from '@/features/library/BoardsPage';
+import { ImportExportPage } from '@/features/library/ImportExportPage';
+import { SearchPage } from '@/features/library/SearchPage';
 
 export function ModulePage({ section }: { section: string }) {
   switch (section) {
@@ -22,6 +24,10 @@ export function ModulePage({ section }: { section: string }) {
       return <InspirationsPage />;
     case 'boards':
       return <BoardsPage />;
+    case 'search':
+      return <SearchPage />;
+    case 'io':
+      return <ImportExportPage />;
     default:
       return <TodayPage />;
   }

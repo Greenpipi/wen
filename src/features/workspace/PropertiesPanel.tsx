@@ -1,8 +1,15 @@
 import { useEffect, useState } from 'react';
 import { format } from 'date-fns';
-import { Lock, Wrench, Anchor } from 'lucide-react';
+import { History, Lock, RotateCcw, Save, Trash2, Wrench, Anchor } from 'lucide-react';
 import { useWorkspace } from '@/features/workspace/WorkspaceContext';
-import { listAnnotationsForDocument, listForeshadows } from '@/lib/db/library';
+import {
+  deleteVersion,
+  getVersionContent,
+  listAnnotationsForDocument,
+  listForeshadows,
+  listVersions,
+  type DecryptedVersion,
+} from '@/lib/db/library';
 import type { DocMeta } from '@/lib/db/repo';
 
 const STATUS_OPTIONS: { value: string; label: string }[] = [
@@ -32,26 +39,54 @@ function Field({ label, children }: { label: string; children: React.ReactNode }
 }
 
 export function PropertiesPanel() {
-  const { current, updateDraft, key, project } = useWorkspace();
+  const { current, updateDraft, key, project, snapshotCurrent, restoreContent } = useWorkspace();
   const [patchCount, setPatchCount] = useState(0);
   const [foreshadowCount, setForeshadowCount] = useState(0);
+  const [versions, setVersions] = useState<DecryptedVersion[]>([]);
 
   useEffect(() => {
     let active = true;
     if (!key || !current) return;
     (async () => {
-      const [annotations, foreshadows] = await Promise.all([
+      const [annotations, foreshadows, versionList] = await Promise.all([
         listAnnotationsForDocument(key, current.id),
         project ? listForeshadows(key, project.id) : Promise.resolve([]),
+        listVersions(key, current.id),
       ]);
       if (!active) return;
       setPatchCount(annotations.filter((row) => row.kind === 'patch' && row.status === 'open').length);
       setForeshadowCount(foreshadows.filter((row) => row.status === 'planted').length);
+      setVersions(versionList);
     })();
     return () => {
       active = false;
     };
   }, [key, current, project]);
+
+  async function reloadVersions() {
+    if (!key || !current) return;
+    setVersions(await listVersions(key, current.id));
+  }
+
+  async function saveVersion() {
+    const created = await snapshotCurrent('手动快照');
+    await reloadVersions();
+    if (!created) window.alert('与上一版本相比没有变化，无需保存。');
+  }
+
+  async function restoreVersion(id: string) {
+    if (!key) return;
+    if (!window.confirm('用这个版本覆盖当前正文？当前内容会先被保存为一个新版本。')) return;
+    await snapshotCurrent('恢复前');
+    const restored = await getVersionContent(key, id);
+    if (!restored) return;
+    restoreContent(restored.content);
+  }
+
+  async function removeVersion(id: string) {
+    await deleteVersion(id);
+    await reloadVersions();
+  }
 
   if (!current) {
     return (
@@ -171,6 +206,53 @@ export function PropertiesPanel() {
             </div>
           </div>
           <p className="mt-2 text-[10px] leading-4 text-faint">注释不进入正文与导出，只作为写作时的提醒。</p>
+        </div>
+
+        <div className="mt-5 border-t border-line pt-4">
+          <div className="mb-2 flex items-center justify-between">
+            <span className="inline-flex items-center gap-1 text-[11px] font-medium text-ink">
+              <History size={12} className="text-[#8a8378]" /> 版本
+            </span>
+            <button
+              type="button"
+              className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] text-muted hover:bg-black/5"
+              onClick={() => void saveVersion()}
+            >
+              <Save size={11} /> 保存版本
+            </button>
+          </div>
+          {versions.length ? (
+            <div className="space-y-1">
+              {versions.slice(0, 8).map((item) => (
+                <div key={item.id} className="group flex items-center gap-1.5 rounded-md border border-line bg-white px-2 py-1.5">
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-[11px] text-ink">{format(new Date(item.createdAt), 'MM-dd HH:mm')}</span>
+                    <span className="text-[10px] text-faint">
+                      {item.label} · {item.wordCount.toLocaleString('zh-CN')} 字
+                    </span>
+                  </span>
+                  <button
+                    type="button"
+                    title="恢复此版本"
+                    className="rounded p-1 text-[#8a8378] hover:bg-black/5"
+                    onClick={() => void restoreVersion(item.id)}
+                  >
+                    <RotateCcw size={11} />
+                  </button>
+                  <button
+                    type="button"
+                    title="删除版本"
+                    className="rounded p-1 text-[#9a9188] opacity-0 transition-opacity hover:bg-black/5 hover:text-danger group-hover:opacity-100"
+                    onClick={() => void removeVersion(item.id)}
+                  >
+                    <Trash2 size={11} />
+                  </button>
+                </div>
+              ))}
+            </div>
+          ) : (
+            <p className="text-[10px] leading-4 text-faint">还没有版本快照。每 10 分钟会自动保存一次，也可以点上方手动保存。</p>
+          )}
         </div>
 
         <div className="mt-5 border-t border-line pt-4 text-[10px] leading-5 text-faint">

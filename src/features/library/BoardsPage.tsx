@@ -1,12 +1,14 @@
 import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import clsx from 'clsx';
-import { PenTool, Plus, Trash2 } from 'lucide-react';
+import { PenTool, Plus, Trash2, Users } from 'lucide-react';
 import { useWorkspace } from '@/features/workspace/WorkspaceContext';
 import { useAuth } from '@/features/auth/AuthContext';
 import {
   createBoard,
   deleteBoard,
   listBoards,
+  listCharacters,
+  listRelationships,
   loadBoardScene,
   renameBoard,
   saveBoardScene,
@@ -109,6 +111,106 @@ export function BoardsPage() {
     markSyncing();
   }
 
+  async function generateRelationsBoard() {
+    if (!key || !project) return;
+    const characters = await listCharacters(key, project.id);
+    if (!characters.length) {
+      window.alert('先在「人物」里建几个角色，再生成关系画板。');
+      return;
+    }
+    const relationships = await listRelationships(key, project.id);
+    const created = await createBoard(key, {
+      projectId: project.id,
+      ownerId,
+      title: '人物关系图',
+      kind: 'character_map',
+      sortOrder: list.length,
+    });
+
+    const cols = 3;
+    const cardW = 180;
+    const cardH = 72;
+    const positions = new Map<string, { x: number; y: number }>();
+    characters.forEach((character, index) => {
+      positions.set(character.id, {
+        x: 80 + (index % cols) * 280,
+        y: 80 + Math.floor(index / cols) * 200,
+      });
+    });
+
+    const skeletons: Record<string, unknown>[] = [];
+    characters.forEach((character) => {
+      const point = positions.get(character.id)!;
+      skeletons.push({
+        type: 'rectangle',
+        id: `card-${character.id}`,
+        x: point.x,
+        y: point.y,
+        width: cardW,
+        height: cardH,
+        backgroundColor: '#ffffff',
+        strokeColor: '#2f2d2a',
+        roundness: { type: 3 },
+        strokeWidth: 2,
+        customData: { entityType: 'character', entityId: character.id },
+      });
+      skeletons.push({
+        type: 'text',
+        id: `label-${character.id}`,
+        text: character.name,
+        x: point.x + 16,
+        y: point.y + 24,
+        width: cardW - 32,
+        fontSize: 16,
+        strokeColor: '#2f2d2a',
+        textAlign: 'center',
+        customData: { entityType: 'character', entityId: character.id },
+      });
+    });
+
+    const cardIds = new Set(characters.map((item) => item.id));
+    relationships.forEach((rel) => {
+      if (!cardIds.has(rel.fromCharacterId) || !cardIds.has(rel.toCharacterId)) return;
+      const from = positions.get(rel.fromCharacterId)!;
+      const to = positions.get(rel.toCharacterId)!;
+      const x1 = from.x + cardW / 2;
+      const y1 = from.y + cardH;
+      const x2 = to.x + cardW / 2;
+      const y2 = to.y;
+      skeletons.push({
+        type: 'arrow',
+        id: `rel-${rel.id}`,
+        x: x1,
+        y: y1,
+        width: x2 - x1,
+        height: y2 - y1,
+        strokeColor: '#6c5ce7',
+        strokeWidth: 2,
+        points: [
+          [0, 0],
+          [x2 - x1, y2 - y1],
+        ],
+        startBinding: { elementId: `card-${rel.fromCharacterId}`, focus: 0, gap: 6 },
+        endBinding: { elementId: `card-${rel.toCharacterId}`, focus: 0, gap: 6 },
+        endArrowhead: 'arrow',
+        customData: { entityType: 'relationship', relationshipId: rel.id, label: rel.label },
+      });
+    });
+
+    try {
+      const { convertToExcalidrawElements } = await import('@excalidraw/excalidraw');
+      const elements = convertToExcalidrawElements(skeletons as never, { regenerateIds: false });
+      const scene: BoardScene = { elements: elements as unknown[], appState: { viewBackgroundColor: '#F7F4EC' } };
+      await saveBoardScene(key, created.id, scene);
+      setList((prev) => [...prev, created]);
+      setSelectedId(created.id);
+      markSyncing();
+    } catch {
+      await deleteBoard(created.id);
+      window.alert('生成关系画板失败，请稍后再试。');
+    }
+  }
+
   async function removeBoard(id: string) {
     if (!window.confirm('删除这张画板？')) return;
     await deleteBoard(id);
@@ -145,6 +247,9 @@ export function BoardsPage() {
         actions={
           <>
             <EncryptedTag />
+            <button className="btn" onClick={() => void generateRelationsBoard()}>
+              <Users size={14} /> 从角色生成
+            </button>
             <button className="btn" onClick={() => void addBoard()}>
               <Plus size={14} /> 新建画板
             </button>
@@ -159,9 +264,14 @@ export function BoardsPage() {
               title="还没有画板"
               hint="用无限画布整理人物关系、阵营与时间线，或用它随手画下场景草图。内容加密保存在本机。"
               action={
-                <button className="btn btn-primary" onClick={() => void addBoard()}>
-                  <Plus size={15} /> 新建画板
-                </button>
+                <div className="flex gap-2">
+                  <button className="btn btn-primary" onClick={() => void addBoard()}>
+                    <Plus size={15} /> 新建画板
+                  </button>
+                  <button className="btn" onClick={() => void generateRelationsBoard()}>
+                    <Users size={15} /> 从角色生成关系图
+                  </button>
+                </div>
               }
             />
           </ModuleBody>

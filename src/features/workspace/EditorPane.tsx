@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { EditorContent, useEditor } from '@tiptap/react';
 import StarterKit from '@tiptap/starter-kit';
 import Placeholder from '@tiptap/extension-placeholder';
@@ -17,7 +17,8 @@ import {
 import clsx from 'clsx';
 import { useWorkspace } from '@/features/workspace/WorkspaceContext';
 import { useAuth } from '@/features/auth/AuthContext';
-import { createAnnotation, createForeshadow } from '@/lib/db/library';
+import { createAnnotation, createForeshadow, listAnnotationsForDocument, type DecryptedAnnotation } from '@/lib/db/library';
+import { createAnnotationExtension } from '@/features/workspace/annotationExtension';
 import { SaveBadge } from '@/features/workspace/PageHeader';
 
 function ToolButton({
@@ -52,12 +53,14 @@ function ToolButton({
 }
 
 export function EditorPane() {
-  const { current, updateDraft, docs, selectDoc, addDoc, key, project, markSyncing } = useWorkspace();
+  const { current, updateDraft, docs, selectDoc, addDoc, key, project, markSyncing, contentRevision } = useWorkspace();
   const { ownerId } = useAuth();
   const [toast, setToast] = useState<string | null>(null);
   const toastTimer = useRef<number | null>(null);
   const draftRef = useRef(updateDraft);
   draftRef.current = updateDraft;
+  const annRef = useRef<DecryptedAnnotation[]>([]);
+  const annotationExtension = useMemo(() => createAnnotationExtension(() => annRef.current), []);
 
   function flash(message: string) {
     setToast(message);
@@ -87,13 +90,22 @@ export function EditorPane() {
       await createForeshadow(key, { projectId: project.id, ownerId, title });
     }
     markSyncing();
+    await refreshAnnotations();
     flash(kind === 'patch' ? '已记一条补丁，可在「补丁」里处理' : '已设为伏笔，可在「伏笔」里跟踪');
+  }
+
+  async function refreshAnnotations() {
+    if (!key || !current || !editor) return;
+    const list = await listAnnotationsForDocument(key, current.id);
+    annRef.current = list.filter((item) => item.quote.trim().length > 0);
+    editor.view.dispatch(editor.state.tr.setMeta('annRefresh', true));
   }
 
   const editor = useEditor({
     extensions: [
       StarterKit.configure({ heading: { levels: [2, 3] } }),
       Placeholder.configure({ placeholder: '从这里开始写。别急，先让文字落下来…' }),
+      annotationExtension,
     ],
     editorProps: {
       attributes: { class: 'tiptap' },
@@ -109,6 +121,29 @@ export function EditorPane() {
     editor.commands.focus('end');
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [current?.id, editor]);
+
+  // 加载当前文档的注释并刷新内联标记
+  useEffect(() => {
+    let active = true;
+    if (!key || !current || !editor) return;
+    (async () => {
+      const list = await listAnnotationsForDocument(key, current.id);
+      if (!active) return;
+      annRef.current = list.filter((item) => item.quote.trim().length > 0);
+      editor.view.dispatch(editor.state.tr.setMeta('annRefresh', true));
+    })();
+    return () => {
+      active = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key, current?.id, editor]);
+
+  // 恢复版本后把新内容写入编辑器
+  useEffect(() => {
+    if (!editor || contentRevision === 0) return;
+    editor.commands.setContent(current?.content ?? '', false);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [contentRevision, editor]);
 
   if (!current) {
     return (

@@ -5,6 +5,7 @@ import {
   BookOpen,
   ChevronDown,
   ChevronRight,
+  Download,
   FileText,
   FolderClosed,
   Lightbulb,
@@ -15,6 +16,7 @@ import {
   PenTool,
   Pencil,
   Plus,
+  Search,
   Settings,
   Sun,
   Trash2,
@@ -37,12 +39,14 @@ interface SidebarProps {
 
 const NAV_ITEMS = [
   { icon: Sun, label: '今日', key: 'today' },
+  { icon: Search, label: '搜索', key: 'search' },
   { icon: Users, label: '人物', key: 'characters' },
   { icon: MapPin, label: '地点', key: 'locations' },
   { icon: Anchor, label: '伏笔', key: 'foreshadows' },
   { icon: Wrench, label: '补丁', key: 'patches' },
   { icon: Lightbulb, label: '灵感', key: 'inspirations' },
   { icon: PenTool, label: '画板', key: 'boards' },
+  { icon: Download, label: '导入导出', key: 'io' },
 ] as const;
 
 function typeIcon(type: DecryptedDocument['type']) {
@@ -342,7 +346,7 @@ export function Sidebar({ mobileOpen, onClose }: SidebarProps) {
           </div>
         </nav>
 
-        <div className="mt-2 px-2">
+        <div className="mt-2 min-h-0 flex-1 overflow-y-auto px-2">
           <div className="px-2 pb-1 text-[10px] font-medium uppercase tracking-wider text-faint">资料与创作</div>
           {NAV_ITEMS.map(({ icon: Icon, label, key }) => (
             <button

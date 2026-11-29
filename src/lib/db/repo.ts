@@ -28,6 +28,7 @@ export interface DocMeta {
   storyTime?: string;
   tags?: string[];
   synopsis?: string;
+  notes?: string;
 }
 
 export interface DecryptedDocument {

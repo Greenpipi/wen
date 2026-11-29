@@ -5,13 +5,28 @@ import { useWorkspace } from '@/features/workspace/WorkspaceContext';
 import { useAuth } from '@/features/auth/AuthContext';
 import {
   createCharacter,
+  createRelationship,
   deleteCharacter,
+  deleteRelationship,
   listCharacters,
+  listRelationships,
   updateCharacter,
   type CharacterProfile,
   type DecryptedCharacter,
+  type DecryptedRelationship,
 } from '@/lib/db/library';
+import type { RelationshipCategory } from '@/lib/db';
 import { EmptyState, EncryptedTag, ModuleBody, ModuleHeader, FieldRow } from '@/features/library/LibraryUI';
+
+const CATEGORY_LABEL: Record<RelationshipCategory, string> = {
+  family: '家族',
+  romance: '情感',
+  friendship: '友情',
+  rivalry: '对立',
+  mentorship: '师承',
+  alliance: '同盟',
+  other: '其他',
+};
 
 const ROLE_SUGGEST = ['主角', '配角', '反派', '恋人', '导师', '群像'];
 
@@ -32,6 +47,10 @@ export function CharactersPage() {
   const { project, key, markSyncing } = useWorkspace();
   const { ownerId } = useAuth();
   const [list, setList] = useState<DecryptedCharacter[]>([]);
+  const [relationships, setRelationships] = useState<DecryptedRelationship[]>([]);
+  const [relTarget, setRelTarget] = useState('');
+  const [relLabel, setRelLabel] = useState('');
+  const [relCategory, setRelCategory] = useState<RelationshipCategory>('other');
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [draft, setDraft] = useState<{ name: string; profile: CharacterProfile } | null>(null);
   const timer = useRef<number | null>(null);
@@ -57,7 +76,43 @@ export function CharactersPage() {
   useEffect(() => {
     const item = list.find((row) => row.id === selectedId);
     setDraft(item ? { name: item.name, profile: { ...item.profile } } : null);
+    setRelTarget('');
+    setRelLabel('');
   }, [selectedId, list]);
+
+  useEffect(() => {
+    let active = true;
+    if (!key || !project) return;
+    (async () => {
+      const next = await listRelationships(key, project.id);
+      if (active) setRelationships(next);
+    })();
+    return () => {
+      active = false;
+    };
+  }, [key, project]);
+
+  async function addRelationship() {
+    if (!key || !project || !selectedId || !relTarget || !relLabel.trim()) return;
+    const created = await createRelationship(key, {
+      projectId: project.id,
+      ownerId,
+      fromCharacterId: selectedId,
+      toCharacterId: relTarget,
+      label: relLabel.trim(),
+      category: relCategory,
+    });
+    setRelationships((prev) => [...prev, created]);
+    setRelTarget('');
+    setRelLabel('');
+    markSyncing();
+  }
+
+  async function removeRelationship(id: string) {
+    await deleteRelationship(id);
+    setRelationships((prev) => prev.filter((row) => row.id !== id));
+    markSyncing();
+  }
 
   function scheduleSave() {
     if (timer.current) window.clearTimeout(timer.current);
@@ -106,6 +161,11 @@ export function CharactersPage() {
   }
 
   const role = draft?.profile.role ?? '';
+  const relsForSelected = selectedId
+    ? relationships.filter((row) => row.fromCharacterId === selectedId || row.toCharacterId === selectedId)
+    : [];
+  const nameOf = (id: string) => list.find((row) => row.id === id)?.name ?? '未知角色';
+  const otherCharacters = list.filter((row) => row.id !== selectedId);
 
   const content = (() => {
     if (!list.length) {
@@ -206,6 +266,78 @@ export function CharactersPage() {
                     </FieldRow>
                   </div>
                 ))}
+              </div>
+
+              <div className="mt-5 border-t border-line pt-4">
+                <div className="field-label">关系</div>
+                {relsForSelected.length ? (
+                  <div className="mb-2 space-y-1">
+                    {relsForSelected.map((rel) => {
+                      const outgoing = rel.fromCharacterId === selectedId;
+                      const other = nameOf(outgoing ? rel.toCharacterId : rel.fromCharacterId);
+                      return (
+                        <div key={rel.id} className="flex items-center gap-2 rounded-md border border-line bg-[#fbfaf8] px-2.5 py-1.5 text-[12px]">
+                          <span className="text-faint">{outgoing ? '→' : '←'}</span>
+                          <span className="min-w-0 flex-1 truncate text-ink">
+                            <span className="font-medium">{rel.label}</span>
+                            <span className="text-muted"> · {other}</span>
+                          </span>
+                          <span className="shrink-0 text-[10px] text-faint">{CATEGORY_LABEL[rel.category]}</span>
+                          <button
+                            type="button"
+                            title="删除关系"
+                            className="rounded p-0.5 text-[#9a9188] hover:bg-black/5 hover:text-danger"
+                            onClick={() => void removeRelationship(rel.id)}
+                          >
+                            <Trash2 size={11} />
+                          </button>
+                        </div>
+                      );
+                    })}
+                  </div>
+                ) : (
+                  <p className="mb-2 text-[11px] text-faint">还没有人物关系。</p>
+                )}
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="text-[11px] text-faint">与</span>
+                  <select
+                    className="input h-7 w-auto py-0 text-[11px]"
+                    value={relTarget}
+                    onChange={(event) => setRelTarget(event.target.value)}
+                  >
+                    <option value="">选择角色</option>
+                    {otherCharacters.map((row) => (
+                      <option key={row.id} value={row.id}>
+                        {row.name}
+                      </option>
+                    ))}
+                  </select>
+                  <input
+                    className="input h-7 w-[92px] py-0 text-[11px]"
+                    placeholder="关系，如宿敌"
+                    value={relLabel}
+                    onChange={(event) => setRelLabel(event.target.value)}
+                  />
+                  <select
+                    className="input h-7 w-auto py-0 text-[11px]"
+                    value={relCategory}
+                    onChange={(event) => setRelCategory(event.target.value as RelationshipCategory)}
+                  >
+                    {(Object.keys(CATEGORY_LABEL) as RelationshipCategory[]).map((key) => (
+                      <option key={key} value={key}>
+                        {CATEGORY_LABEL[key]}
+                      </option>
+                    ))}
+                  </select>
+                  <button
+                    type="button"
+                    className="btn h-7 px-2 text-[11px]"
+                    disabled={!relTarget || !relLabel.trim()}
+                    onClick={() => void addRelationship()}
+                  >
+                    添加
+                  </button>
+                </div>
               </div>
             </>
           )}

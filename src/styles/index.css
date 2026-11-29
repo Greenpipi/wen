@@ -162,6 +162,31 @@ button {
   height: 0;
 }
 
+/* ---------- 内联注释标记（只显示，不写入正文） ---------- */
+.wen-editor .tiptap .ann-mark {
+  text-decoration-line: underline;
+  text-decoration-thickness: 1.5px;
+  text-underline-offset: 3px;
+  cursor: help;
+}
+.wen-editor .tiptap .ann-foreshadow {
+  text-decoration-style: dashed;
+  text-decoration-color: #b08a3e;
+  background: linear-gradient(transparent 62%, rgba(240, 210, 140, 0.28) 0);
+}
+.wen-editor .tiptap .ann-patch {
+  text-decoration-style: wavy;
+  text-decoration-color: #c4553f;
+}
+.wen-editor .tiptap .ann-note {
+  text-decoration-style: dotted;
+  text-decoration-color: #8a8378;
+}
+.wen-editor .tiptap .ann-question {
+  text-decoration-style: dotted;
+  text-decoration-color: #5c7f9a;
+}
+
 /* ---------- 动效 ---------- */
 @keyframes wen-fade-up {
   from {

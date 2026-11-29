@@ -22,7 +22,7 @@ import {
   type DecryptedProject,
   type DocMeta,
 } from '@/lib/db/repo';
-import { recordWritingLog } from '@/lib/db/library';
+import { recordWritingLog, snapshotDocument } from '@/lib/db/library';
 import { ideasKey } from '@/lib/crypto';
 import { countWords } from '@/lib/text/wordCount';
 import { pullProjectDocuments, pullProjectLibrary, pullProjects, schedulePush } from '@/lib/sync';
@@ -48,7 +48,11 @@ interface WorkspaceValue {
   removeDoc: (id: string) => Promise<void>;
   switchProject: (id: string) => void;
   selectDoc: (id: string) => void;
+  reloadDocs: () => Promise<void>;
   markSyncing: () => void;
+  contentRevision: number;
+  restoreContent: (html: string) => void;
+  snapshotCurrent: (label?: string) => Promise<boolean>;
 }
 
 const WorkspaceContext = createContext<WorkspaceValue | null>(null);
@@ -86,10 +90,13 @@ export function WorkspaceProvider({
   const [lastSavedAt, setLastSavedAt] = useState<string | null>(null);
   const [key, setKey] = useState<CryptoKey | null>(null);
   const [ideaKey, setIdeaKey] = useState<CryptoKey | null>(null);
+  const [contentRevision, setContentRevision] = useState(0);
 
   const keyRef = useRef<CryptoKey | null>(null);
   const draftRef = useRef<{ content: string; meta: DocMeta } | null>(null);
   const docIdRef = useRef<string | null>(null);
+  const currentRef = useRef<DecryptedDocument | null>(null);
+  currentRef.current = current;
   const timerRef = useRef<number | null>(null);
   const savedWordsRef = useRef(0);
   const navigateRef = useRef(navigate);
@@ -299,6 +306,52 @@ export function WorkspaceProvider({
     schedulePush(ownerId, () => setSaveState('synced'));
   }, [hasCloud, ownerId]);
 
+  const restoreContent = useCallback(
+    (html: string) => {
+      if (!draftRef.current) return;
+      draftRef.current = { ...draftRef.current, content: html };
+      const words = countWords(html);
+      setCurrent((prev) => (prev ? { ...prev, content: html, wordCount: words } : prev));
+      setDocs((prev) => prev.map((doc) => (doc.id === docIdRef.current ? { ...doc, wordCount: words } : doc)));
+      setContentRevision((value) => value + 1);
+      setSaveState('saving');
+      scheduleSave();
+    },
+    [scheduleSave],
+  );
+
+  const snapshotCurrent = useCallback(
+    async (label?: string) => {
+      const projKey = keyRef.current;
+      const draft = draftRef.current;
+      const doc = currentRef.current;
+      if (!projKey || !draft || !doc) return false;
+      return snapshotDocument(
+        projKey,
+        {
+          id: doc.id,
+          projectId,
+          ownerId,
+          title: doc.title,
+          content: draft.content,
+          meta: draft.meta,
+          wordCount: countWords(draft.content),
+        },
+        label,
+      );
+    },
+    [projectId, ownerId],
+  );
+
+  // 每 10 分钟自动为当前文档留一个版本快照
+  useEffect(() => {
+    if (!current) return;
+    const id = window.setInterval(() => {
+      void snapshotCurrent('自动快照');
+    }, 10 * 60 * 1000);
+    return () => window.clearInterval(id);
+  }, [current?.id, snapshotCurrent]);
+
   const totalWords = useMemo(() => docs.reduce((sum, doc) => sum + doc.wordCount, 0), [docs]);
 
   const value = useMemo<WorkspaceValue>(
@@ -319,7 +372,11 @@ export function WorkspaceProvider({
       removeDoc,
       switchProject,
       selectDoc,
+      reloadDocs,
       markSyncing,
+      contentRevision,
+      restoreContent,
+      snapshotCurrent,
     }),
     [
       project,
@@ -338,7 +395,11 @@ export function WorkspaceProvider({
       removeDoc,
       switchProject,
       selectDoc,
+      reloadDocs,
       markSyncing,
+      contentRevision,
+      restoreContent,
+      snapshotCurrent,
     ],
   );
 
