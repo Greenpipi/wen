@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { ChevronLeft, ChevronRight, FileText, List, Minus } from 'lucide-react';
+import { ChevronLeft, ChevronRight, FileText, List, Minus, Square, Volume2 } from 'lucide-react';
 import clsx from 'clsx';
 import { useWorkspace } from '@/features/workspace/WorkspaceContext';
 import { loadDocument, type DecryptedDocument } from '@/lib/db/repo';
@@ -28,7 +28,9 @@ export function ReadingPage() {
   const [html, setHtml] = useState('');
   const [loading, setLoading] = useState(false);
   const [tocOpen, setTocOpen] = useState(false);
+  const [speaking, setSpeaking] = useState(false);
   const scrollRef = useRef<HTMLDivElement | null>(null);
+  const speechSupported = typeof window !== 'undefined' && 'speechSynthesis' in window;
 
   const units = useMemo(() => buildUnits(docs), [docs]);
   const index = units.findIndex((unit) => unit.id === selectedId);
@@ -75,9 +77,43 @@ export function ReadingPage() {
     };
   }, [key, selectedId, units, docs]);
 
+  function stopSpeech() {
+    if (!speechSupported) return;
+    window.speechSynthesis.cancel();
+    setSpeaking(false);
+  }
+
+  function toggleSpeech() {
+    if (!speechSupported) return;
+    if (speaking) {
+      stopSpeech();
+      return;
+    }
+    const doc = new DOMParser().parseFromString(html || '', 'text/html');
+    const text = (doc.body.textContent ?? '').replace(/\s+/g, ' ').trim();
+    if (!text) return;
+    const utterance = new SpeechSynthesisUtterance(text);
+    utterance.lang = 'zh-CN';
+    utterance.rate = 1;
+    utterance.onend = () => setSpeaking(false);
+    utterance.onerror = () => setSpeaking(false);
+    window.speechSynthesis.cancel();
+    window.speechSynthesis.speak(utterance);
+    setSpeaking(true);
+  }
+
+  useEffect(() => {
+    return () => {
+      if (speechSupported) window.speechSynthesis.cancel();
+    };
+  }, [speechSupported]);
+
   function go(step: number) {
     const next = units[index + step];
-    if (next) setSelectedId(next.id);
+    if (next) {
+      stopSpeech();
+      setSelectedId(next.id);
+    }
   }
 
   const toc = (
@@ -87,6 +123,7 @@ export function ReadingPage() {
           key={unit.id}
           type="button"
           onClick={() => {
+            stopSpeech();
             setSelectedId(unit.id);
             setTocOpen(false);
           }}
@@ -124,9 +161,17 @@ export function ReadingPage() {
         title="阅读模式"
         subtitle={project?.title}
         actions={
-          <button type="button" className="btn text-[12px] lg:hidden" onClick={() => setTocOpen((open) => !open)}>
-            <List size={14} /> 目录
-          </button>
+          <>
+            {speechSupported && (
+              <button type="button" className="btn text-[12px]" onClick={toggleSpeech} disabled={loading}>
+                {speaking ? <Square size={12} /> : <Volume2 size={14} />}
+                {speaking ? '停止朗读' : '朗读'}
+              </button>
+            )}
+            <button type="button" className="btn text-[12px] lg:hidden" onClick={() => setTocOpen((open) => !open)}>
+              <List size={14} /> 目录
+            </button>
+          </>
         }
       />
       <div className="flex min-h-0 flex-1">

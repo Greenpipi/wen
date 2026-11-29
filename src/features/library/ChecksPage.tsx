@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { AlertTriangle, CheckCircle2, ClipboardList, ListTree } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, ClipboardList, ListTree, Repeat } from 'lucide-react';
 import clsx from 'clsx';
 import { useWorkspace } from '@/features/workspace/WorkspaceContext';
 import { loadDocument } from '@/lib/db/repo';
@@ -17,6 +17,7 @@ interface OutlineRow {
   conflict: string;
   outcome: string;
   noteCount: number;
+  content: string;
 }
 
 export function ChecksPage() {
@@ -51,6 +52,7 @@ export function ChecksPage() {
           conflict: meta.sceneConflict ?? '',
           outcome: meta.sceneOutcome ?? '',
           noteCount: annotations.filter((item) => item.documentId === doc.id).length,
+          content: loaded?.content ?? '',
         });
       }
       if (!active) return;
@@ -79,6 +81,58 @@ export function ChecksPage() {
     if (plantedForeshadows > 0) list.push({ id: 'foreshadow', level: 'warn', text: `还有 ${plantedForeshadows} 条伏笔未回收` });
     return list;
   }, [rows, openPatches, plantedForeshadows]);
+
+  const repetition = useMemo(() => {
+    const segmentMap = new Map<string, { count: number; docs: Set<string> }>();
+    const phraseMap = new Map<string, number>();
+    const runMap = new Map<string, number>();
+    const suspicious = new Set('的了是在和就不都也我你他她它这那地得着过很又还');
+    for (const row of rows) {
+      const parsed = new DOMParser().parseFromString(row.content || '', 'text/html');
+      const text = (parsed.body.textContent ?? '').replace(/\s+/g, ' ').trim();
+      if (!text) continue;
+      for (const raw of text.split(/[。！？!?…；;\n]/)) {
+        const segment = raw.trim().replace(/^[“”"'‘’「」『』（）()]+|[“”"'‘’「」『』（）()]+$/g, '');
+        if (segment.length < 8) continue;
+        const entry = segmentMap.get(segment) ?? { count: 0, docs: new Set<string>() };
+        entry.count += 1;
+        entry.docs.add(row.id);
+        segmentMap.set(segment, entry);
+      }
+      for (let i = 0; i + 4 <= text.length; i += 1) {
+        const gram = text.slice(i, i + 4);
+        if (!/^[\u4e00-\u9fa5]{4}$/.test(gram)) continue;
+        phraseMap.set(gram, (phraseMap.get(gram) ?? 0) + 1);
+      }
+      const runRegex = /([\u4e00-\u9fa5])\1/g;
+      let match: RegExpExecArray | null;
+      while ((match = runRegex.exec(text))) {
+        if (!suspicious.has(match[1])) continue;
+        runMap.set(match[0], (runMap.get(match[0]) ?? 0) + 1);
+      }
+    }
+    const titleOf = new Map(rows.map((row) => [row.id, row.title]));
+    const repeatedSegments = [...segmentMap.entries()]
+      .filter(([, value]) => value.count >= 2)
+      .map(([text, value]) => ({
+        text,
+        count: value.count,
+        docs: [...value.docs].map((id) => titleOf.get(id) ?? '').filter(Boolean),
+      }))
+      .sort((a, b) => b.count - a.count)
+      .slice(0, 8);
+    const phrases = [...phraseMap.entries()]
+      .filter(([gram, count]) => count >= 6 && ![...gram].every((ch) => suspicious.has(ch)))
+      .map(([text, count]) => ({ text, count }))
+      .sort((a, b) => b.count - a.count)
+      .slice(0, 12);
+    const charRuns = [...runMap.entries()]
+      .filter(([, count]) => count >= 2)
+      .map(([text, count]) => ({ text, count }))
+      .sort((a, b) => b.count - a.count)
+      .slice(0, 8);
+    return { repeatedSegments, phrases, charRuns };
+  }, [rows]);
 
   const totalWords = rows.reduce((sum, row) => sum + row.wordCount, 0);
   const errorCount = issues.filter((item) => item.level === 'error').length;
@@ -138,6 +192,66 @@ export function ChecksPage() {
                   </button>
                 );
               })}
+            </div>
+          )}
+        </section>
+
+        <section className="mt-4 rounded-lg border border-line bg-white p-4">
+          <h2 className="mb-3 inline-flex items-center gap-1.5 text-[13px] font-medium text-ink">
+            <Repeat size={14} className="text-[#8a8378]" /> 重复与口头禅
+          </h2>
+          {scanning ? (
+            <p className="text-[12px] text-faint">正在扫描…</p>
+          ) : (
+            <div className="grid gap-4 md:grid-cols-3">
+              <div>
+                <div className="mb-1.5 text-[11px] font-medium text-muted">重复句段</div>
+                {repetition.repeatedSegments.length ? (
+                  <div className="space-y-1">
+                    {repetition.repeatedSegments.map((item) => (
+                      <div key={item.text} className="rounded-md border border-line bg-[#fbfaf8] px-2.5 py-1.5 text-[11px]">
+                        <div className="line-clamp-2 break-all text-ink">{item.text}</div>
+                        <div className="mt-0.5 text-[10px] text-faint">
+                          ×{item.count}
+                          {item.docs.length ? ` · ${item.docs.slice(0, 2).join('、')}` : ''}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <p className="text-[11px] text-faint">没有发现整句重复。</p>
+                )}
+              </div>
+              <div>
+                <div className="mb-1.5 text-[11px] font-medium text-muted">高频四字短语</div>
+                {repetition.phrases.length ? (
+                  <div className="flex flex-wrap gap-1">
+                    {repetition.phrases.map((item) => (
+                      <span key={item.text} className="rounded border border-line bg-[#fbfaf8] px-1.5 py-0.5 text-[11px] text-ink">
+                        {item.text}
+                        <span className="ml-1 text-[10px] text-faint">×{item.count}</span>
+                      </span>
+                    ))}
+                  </div>
+                ) : (
+                  <p className="text-[11px] text-faint">没有明显的高频短语。</p>
+                )}
+              </div>
+              <div>
+                <div className="mb-1.5 text-[11px] font-medium text-muted">疑似重复字</div>
+                {repetition.charRuns.length ? (
+                  <div className="flex flex-wrap gap-1">
+                    {repetition.charRuns.map((item) => (
+                      <span key={item.text} className="rounded border border-line bg-[#fbfaf8] px-1.5 py-0.5 text-[11px] text-ink">
+                        {item.text}
+                        <span className="ml-1 text-[10px] text-faint">×{item.count}</span>
+                      </span>
+                    ))}
+                  </div>
+                ) : (
+                  <p className="text-[11px] text-faint">没有发现「的的、了了」这类重复字。</p>
+                )}
+              </div>
             </div>
           )}
         </section>
