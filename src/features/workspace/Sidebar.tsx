@@ -7,6 +7,7 @@ import {
   ChevronDown,
   ChevronRight,
   Download,
+  Eye,
   FileText,
   FolderClosed,
   Lightbulb,
@@ -45,6 +46,7 @@ const NAV_GROUPS = [
     label: '写作',
     items: [
       { icon: Sun, label: '今日', key: 'today' },
+      { icon: Eye, label: '阅读', key: 'reading' },
       { icon: Search, label: '搜索', key: 'search' },
       { icon: Lightbulb, label: '灵感', key: 'inspirations' },
     ],

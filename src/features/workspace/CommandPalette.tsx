@@ -4,6 +4,7 @@ import {
   Anchor,
   BookOpen,
   Download,
+  Eye,
   FileText,
   Lightbulb,
   ListChecks,
@@ -59,6 +60,7 @@ export function CommandPalette() {
     if (!project) return [];
     const modules: { key: string; label: string; icon: React.ReactNode }[] = [
       { key: 'today', label: '今日', icon: <Sun size={14} /> },
+      { key: 'reading', label: '阅读', icon: <Eye size={14} /> },
       { key: 'search', label: '搜索', icon: <Search size={14} /> },
       { key: 'characters', label: '人物', icon: <Users size={14} /> },
       { key: 'locations', label: '地点', icon: <MapPin size={14} /> },

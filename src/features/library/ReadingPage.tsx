@@ -1,0 +1,191 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { ChevronLeft, ChevronRight, FileText, List, Minus } from 'lucide-react';
+import clsx from 'clsx';
+import { useWorkspace } from '@/features/workspace/WorkspaceContext';
+import { loadDocument, type DecryptedDocument } from '@/lib/db/repo';
+import { ModuleBody, ModuleHeader } from '@/features/library/LibraryUI';
+
+interface ReadingUnit {
+  id: string;
+  title: string;
+  type: 'chapter' | 'scene';
+}
+
+function buildUnits(docs: DecryptedDocument[]): ReadingUnit[] {
+  const chapterIds = new Set(docs.filter((doc) => doc.type === 'chapter').map((doc) => doc.id));
+  const units: ReadingUnit[] = [];
+  for (const doc of docs) {
+    if (doc.type === 'part') continue;
+    if (doc.type === 'scene' && doc.parentId && chapterIds.has(doc.parentId)) continue;
+    units.push({ id: doc.id, title: doc.title || '未命名', type: doc.type === 'chapter' ? 'chapter' : 'scene' });
+  }
+  return units;
+}
+
+export function ReadingPage() {
+  const { project, docs, key } = useWorkspace();
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [html, setHtml] = useState('');
+  const [loading, setLoading] = useState(false);
+  const [tocOpen, setTocOpen] = useState(false);
+  const scrollRef = useRef<HTMLDivElement | null>(null);
+
+  const units = useMemo(() => buildUnits(docs), [docs]);
+  const index = units.findIndex((unit) => unit.id === selectedId);
+  const current = index >= 0 ? units[index] : null;
+
+  // 默认从第一篇开始
+  useEffect(() => {
+    if (selectedId && units.some((unit) => unit.id === selectedId)) return;
+    if (units.length) setSelectedId(units[0].id);
+  }, [units, selectedId]);
+
+  useEffect(() => {
+    let active = true;
+    if (!key || !selectedId) return;
+    (async () => {
+      setLoading(true);
+      const unit = units.find((item) => item.id === selectedId);
+      let next = '';
+      if (unit?.type === 'chapter') {
+        const chapter = await loadDocument(key, selectedId);
+        next = chapter?.content ?? '';
+        // 章本身没正文时，按顺序拼接下辖场景，保持与导出一致的阅读结果
+        if (!next.trim()) {
+          const scenes = docs
+            .filter((doc) => doc.type === 'scene' && doc.parentId === selectedId)
+            .sort((a, b) => a.sortOrder - b.sortOrder);
+          const parts = await Promise.all(scenes.map((scene) => loadDocument(key, scene.id)));
+          next = parts
+            .map((part) => part?.content ?? '')
+            .filter((text) => text.trim())
+            .join('<hr />');
+        }
+      } else {
+        const doc = await loadDocument(key, selectedId);
+        next = doc?.content ?? '';
+      }
+      if (!active) return;
+      setHtml(next);
+      setLoading(false);
+      scrollRef.current?.scrollTo({ top: 0 });
+    })();
+    return () => {
+      active = false;
+    };
+  }, [key, selectedId, units, docs]);
+
+  function go(step: number) {
+    const next = units[index + step];
+    if (next) setSelectedId(next.id);
+  }
+
+  const toc = (
+    <nav className="space-y-0.5">
+      {units.map((unit, i) => (
+        <button
+          key={unit.id}
+          type="button"
+          onClick={() => {
+            setSelectedId(unit.id);
+            setTocOpen(false);
+          }}
+          className={clsx(
+            'flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-[12px] transition-colors',
+            unit.id === selectedId ? 'bg-[#e8e5df] font-medium text-ink' : 'text-muted hover:bg-[#f2f0ec]',
+          )}
+        >
+          <span className="w-5 shrink-0 text-right font-mono text-[10px] text-faint">{i + 1}</span>
+          {unit.type === 'scene' ? (
+            <Minus size={12} className="shrink-0 text-faint" />
+          ) : (
+            <FileText size={12} className="shrink-0 text-[#8a8378]" />
+          )}
+          <span className="min-w-0 flex-1 truncate">{unit.title}</span>
+        </button>
+      ))}
+    </nav>
+  );
+
+  if (!units.length) {
+    return (
+      <>
+        <ModuleHeader title="阅读模式" subtitle={project?.title} />
+        <ModuleBody>
+          <div className="py-20 text-center text-[13px] text-muted">还没有可阅读的章节。先写一点吧。</div>
+        </ModuleBody>
+      </>
+    );
+  }
+
+  return (
+    <>
+      <ModuleHeader
+        title="阅读模式"
+        subtitle={project?.title}
+        actions={
+          <button type="button" className="btn text-[12px] lg:hidden" onClick={() => setTocOpen((open) => !open)}>
+            <List size={14} /> 目录
+          </button>
+        }
+      />
+      <div className="flex min-h-0 flex-1">
+        <aside className="hidden w-[220px] shrink-0 overflow-y-auto border-r border-line px-3 py-4 lg:block">
+          <div className="mb-2 px-2 text-[10px] font-medium uppercase tracking-wider text-faint">
+            目录 · {units.length} 篇
+          </div>
+          {toc}
+        </aside>
+
+        <div ref={scrollRef} className="min-h-0 flex-1 overflow-y-auto">
+          {tocOpen && (
+            <div className="border-b border-line bg-sidebar px-4 py-3 lg:hidden">
+              <div className="mb-2 text-[10px] font-medium uppercase tracking-wider text-faint">目录 · {units.length} 篇</div>
+              {toc}
+            </div>
+          )}
+
+          <article className="mx-auto max-w-[760px] px-6 py-8 md:px-10 md:py-12">
+            <div className="mb-6 border-b border-line pb-4">
+              <div className="text-[11px] text-faint">
+                第 {index + 1} / {units.length} 篇 · 只读
+              </div>
+              <h2 className="mt-1 font-serif text-[22px] leading-snug text-ink md:text-[26px]">
+                {current?.title ?? '未命名'}
+              </h2>
+            </div>
+
+            {loading ? (
+              <p className="py-10 text-center text-[12px] text-faint">加载中…</p>
+            ) : html.trim() ? (
+              <div className="wen-editor">
+                <div className="tiptap" dangerouslySetInnerHTML={{ __html: html }} />
+              </div>
+            ) : (
+              <p className="py-10 text-center text-[12px] text-faint">这一篇还没有正文。</p>
+            )}
+
+            <div className="mt-10 flex items-center justify-between border-t border-line pt-5">
+              <button
+                type="button"
+                className="btn text-[12px] disabled:opacity-40"
+                disabled={index <= 0}
+                onClick={() => go(-1)}
+              >
+                <ChevronLeft size={14} /> 上一篇
+              </button>
+              <button
+                type="button"
+                className="btn text-[12px] disabled:opacity-40"
+                disabled={index >= units.length - 1}
+                onClick={() => go(1)}
+              >
+                下一篇 <ChevronRight size={14} />
+              </button>
+            </div>
+          </article>
+        </div>
+      </div>
+    </>
+  );
+}
