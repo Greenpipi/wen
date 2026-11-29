@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import clsx from 'clsx';
-import { Anchor, Plus, Trash2 } from 'lucide-react';
+import { Anchor, List, Plus, Table2, Trash2 } from 'lucide-react';
 import { useWorkspace } from '@/features/workspace/WorkspaceContext';
 import { useAuth } from '@/features/auth/AuthContext';
 import {
@@ -31,6 +31,7 @@ export function ForeshadowsPage() {
   const { ownerId } = useAuth();
   const [list, setList] = useState<DecryptedForeshadow[]>([]);
   const [filter, setFilter] = useState<Filter>('all');
+  const [view, setView] = useState<'list' | 'table'>('list');
   const [editingId, setEditingId] = useState<string | null>(null);
   const [composer, setComposer] = useState(false);
   const [title, setTitle] = useState('');
@@ -109,6 +110,24 @@ export function ForeshadowsPage() {
         subtitle={project ? `${project.title} · ${openCount} 条待回收` : undefined}
         actions={
           <>
+            <div className="flex overflow-hidden rounded-md border border-line">
+              <button
+                type="button"
+                title="列表视图"
+                className={view === 'list' ? 'flex h-7 w-7 items-center justify-center bg-ink text-white' : 'flex h-7 w-7 items-center justify-center text-muted'}
+                onClick={() => setView('list')}
+              >
+                <List size={13} />
+              </button>
+              <button
+                type="button"
+                title="表格视图"
+                className={view === 'table' ? 'flex h-7 w-7 items-center justify-center bg-ink text-white' : 'flex h-7 w-7 items-center justify-center text-muted'}
+                onClick={() => setView('table')}
+              >
+                <Table2 size={13} />
+              </button>
+            </div>
             <EncryptedTag />
             <button className="btn" onClick={() => setComposer((open) => !open)}>
               <Plus size={14} /> 新建伏笔
@@ -182,6 +201,43 @@ export function ForeshadowsPage() {
               ))}
             </div>
 
+            {view === 'table' ? (
+              <div className="overflow-x-auto rounded-lg border border-line bg-white">
+                <table className="w-full text-left text-[12px]">
+                  <thead className="border-b border-line text-[10px] uppercase tracking-wider text-faint">
+                    <tr>
+                      <th className="px-3 py-2 font-medium">标题</th>
+                      <th className="px-3 py-2 font-medium">状态</th>
+                      <th className="px-3 py-2 font-medium">重要度</th>
+                      <th className="px-3 py-2 font-medium">计划回收</th>
+                      <th className="px-3 py-2 font-medium">更新时间</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {filtered.map((item) => (
+                      <tr
+                        key={item.id}
+                        onClick={() => {
+                          setEditingId(item.id);
+                          setView('list');
+                        }}
+                        className="cursor-pointer border-b border-line last:border-0 hover:bg-[#f7f6f3]"
+                      >
+                        <td className="max-w-[240px] truncate px-3 py-2 text-ink">{item.title}</td>
+                        <td className="px-3 py-2">
+                          <span className={clsx('rounded px-1.5 py-0.5 text-[10px]', STATUS_STYLE[item.status])}>
+                            {STATUS_LABEL[item.status]}
+                          </span>
+                        </td>
+                        <td className="px-3 py-2 text-muted">{IMPORTANCE_LABEL[item.importance]}</td>
+                        <td className="px-3 py-2 text-muted">{item.plannedPayoffDocumentId ? docTitle(item.plannedPayoffDocumentId) : '—'}</td>
+                        <td className="px-3 py-2 text-faint">{new Date(item.updatedAt).toLocaleDateString('zh-CN')}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            ) : (
             <div className="space-y-2">
               {filtered.map((item) => {
                 const open = editingId === item.id;
@@ -262,6 +318,7 @@ export function ForeshadowsPage() {
                 );
               })}
             </div>
+            )}
           </>
         )}
       </ModuleBody>

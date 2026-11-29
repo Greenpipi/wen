@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import clsx from 'clsx';
 import { format } from 'date-fns';
 import { zhCN } from 'date-fns/locale';
-import { Check, Lightbulb, Plus, RotateCcw, Search, Trash2 } from 'lucide-react';
+import { Check, Lightbulb, List, Plus, RotateCcw, Search, Table2, Trash2 } from 'lucide-react';
 import { useWorkspace } from '@/features/workspace/WorkspaceContext';
 import { useAuth } from '@/features/auth/AuthContext';
 import {
@@ -30,6 +30,7 @@ export function InspirationsPage() {
   const [list, setList] = useState<DecryptedInspiration[]>([]);
   const [characters, setCharacters] = useState<DecryptedCharacter[]>([]);
   const [filter, setFilter] = useState<Filter>('active');
+  const [view, setView] = useState<'list' | 'table'>('list');
   const [query, setQuery] = useState('');
   const [composer, setComposer] = useState(false);
   const [title, setTitle] = useState('');
@@ -119,6 +120,24 @@ export function InspirationsPage() {
         subtitle="跨作品收集 · 用上了就沉底"
         actions={
           <>
+            <div className="flex overflow-hidden rounded-md border border-line">
+              <button
+                type="button"
+                title="列表视图"
+                className={view === 'list' ? 'flex h-7 w-7 items-center justify-center bg-ink text-white' : 'flex h-7 w-7 items-center justify-center text-muted'}
+                onClick={() => setView('list')}
+              >
+                <List size={13} />
+              </button>
+              <button
+                type="button"
+                title="表格视图"
+                className={view === 'table' ? 'flex h-7 w-7 items-center justify-center bg-ink text-white' : 'flex h-7 w-7 items-center justify-center text-muted'}
+                onClick={() => setView('table')}
+              >
+                <Table2 size={13} />
+              </button>
+            </div>
             <EncryptedTag />
             <button className="btn" onClick={() => setComposer((open) => !open)}>
               <Plus size={14} /> 捕捉灵感
@@ -215,6 +234,50 @@ export function InspirationsPage() {
             title="灵感堆是空的"
             hint="随时记下一句、一个画面、一段对话。它不进入正文，只在需要时被翻出来。"
           />
+        ) : view === 'table' ? (
+          <div className="overflow-x-auto rounded-lg border border-line bg-white">
+            <table className="w-full text-left text-[12px]">
+              <thead className="border-b border-line text-[10px] uppercase tracking-wider text-faint">
+                <tr>
+                  <th className="px-3 py-2 font-medium">标题</th>
+                  <th className="px-3 py-2 font-medium">状态</th>
+                  <th className="px-3 py-2 font-medium">记录时间</th>
+                  <th className="px-3 py-2 font-medium">关联</th>
+                  <th className="px-3 py-2 font-medium">操作</th>
+                </tr>
+              </thead>
+              <tbody>
+                {filtered.map((item) => (
+                  <tr key={item.id} className="border-b border-line last:border-0 hover:bg-[#f7f6f3]">
+                    <td className="max-w-[240px] truncate px-3 py-2 text-ink">{item.title}</td>
+                    <td className="px-3 py-2 text-muted">{item.status === 'completed' ? '已用上' : item.status === 'archived' ? '已归档' : '进行中'}</td>
+                    <td className="px-3 py-2 text-faint">{format(new Date(item.capturedAt), 'yyyy-MM-dd HH:mm')}</td>
+                    <td className="px-3 py-2 text-muted">
+                      {[item.meta.projectTitle, ...(item.meta.characterIds ?? []).map((id) => characterName(id)).filter(Boolean)]
+                        .filter(Boolean)
+                        .join(' · ') || '—'}
+                    </td>
+                    <td className="px-3 py-2">
+                      <div className="flex items-center gap-1">
+                        {item.status !== 'completed' ? (
+                          <button type="button" title="用上了" className="rounded p-1 text-[#5c9a78] hover:bg-black/5" onClick={() => void setStatus(item, 'completed')}>
+                            <Check size={13} />
+                          </button>
+                        ) : (
+                          <button type="button" title="重新打开" className="rounded p-1 text-muted hover:bg-black/5" onClick={() => void setStatus(item, 'active')}>
+                            <RotateCcw size={13} />
+                          </button>
+                        )}
+                        <button type="button" title="删除" className="rounded p-1 text-[#9a9188] hover:bg-black/5 hover:text-danger" onClick={() => void remove(item)}>
+                          <Trash2 size={12} />
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         ) : (
           <div className="space-y-2">
             {filtered.map((item) => (

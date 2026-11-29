@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import clsx from 'clsx';
-import { MapPin, Plus, Trash2 } from 'lucide-react';
+import { List, MapPin, Plus, Table2, Trash2 } from 'lucide-react';
 import { useWorkspace } from '@/features/workspace/WorkspaceContext';
 import { useAuth } from '@/features/auth/AuthContext';
 import {
@@ -19,6 +19,7 @@ export function LocationsPage() {
   const [list, setList] = useState<DecryptedLocation[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [draft, setDraft] = useState<{ name: string; profile: LocationProfile } | null>(null);
+  const [view, setView] = useState<'list' | 'table'>('list');
   const timer = useRef<number | null>(null);
   const draftRef = useRef(draft);
   draftRef.current = draft;
@@ -97,6 +98,24 @@ export function LocationsPage() {
         subtitle={project ? `${project.title} · 世界观地点` : undefined}
         actions={
           <>
+            <div className="flex overflow-hidden rounded-md border border-line">
+              <button
+                type="button"
+                title="列表视图"
+                className={view === 'list' ? 'flex h-7 w-7 items-center justify-center bg-ink text-white' : 'flex h-7 w-7 items-center justify-center text-muted'}
+                onClick={() => setView('list')}
+              >
+                <List size={13} />
+              </button>
+              <button
+                type="button"
+                title="表格视图"
+                className={view === 'table' ? 'flex h-7 w-7 items-center justify-center bg-ink text-white' : 'flex h-7 w-7 items-center justify-center text-muted'}
+                onClick={() => setView('table')}
+              >
+                <Table2 size={13} />
+              </button>
+            </div>
             <EncryptedTag />
             <button className="btn" onClick={() => void addLocation()}>
               <Plus size={14} /> 新建地点
@@ -116,6 +135,36 @@ export function LocationsPage() {
               </button>
             }
           />
+        ) : view === 'table' ? (
+          <div className="overflow-x-auto rounded-lg border border-line bg-white">
+            <table className="w-full text-left text-[12px]">
+              <thead className="border-b border-line text-[10px] uppercase tracking-wider text-faint">
+                <tr>
+                  <th className="px-3 py-2 font-medium">名称</th>
+                  <th className="px-3 py-2 font-medium">类型</th>
+                  <th className="px-3 py-2 font-medium">描述</th>
+                  <th className="px-3 py-2 font-medium">更新时间</th>
+                </tr>
+              </thead>
+              <tbody>
+                {list.map((item) => (
+                  <tr
+                    key={item.id}
+                    onClick={() => {
+                      setSelectedId(item.id);
+                      setView('list');
+                    }}
+                    className="cursor-pointer border-b border-line last:border-0 hover:bg-[#f7f6f3]"
+                  >
+                    <td className="px-3 py-2 text-ink">{item.name}</td>
+                    <td className="px-3 py-2 text-muted">{item.profile.type || '—'}</td>
+                    <td className="max-w-[280px] truncate px-3 py-2 text-muted">{item.profile.description || '—'}</td>
+                    <td className="px-3 py-2 text-faint">{new Date(item.updatedAt).toLocaleDateString('zh-CN')}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         ) : (
           <div className="flex gap-5">
             <div className="w-[190px] shrink-0 space-y-1">

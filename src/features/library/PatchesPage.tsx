@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import clsx from 'clsx';
-import { Check, Plus, RotateCcw, Trash2, Wrench } from 'lucide-react';
+import { Check, List, Plus, RotateCcw, Table2, Trash2, Wrench } from 'lucide-react';
 import { useWorkspace } from '@/features/workspace/WorkspaceContext';
 import { useAuth } from '@/features/auth/AuthContext';
 import {
@@ -27,6 +27,7 @@ export function PatchesPage() {
   const { ownerId } = useAuth();
   const [list, setList] = useState<DecryptedAnnotation[]>([]);
   const [filter, setFilter] = useState<Filter>('open');
+  const [view, setView] = useState<'list' | 'table'>('list');
   const [composer, setComposer] = useState(false);
   const [docId, setDocId] = useState('');
   const [title, setTitle] = useState('');
@@ -102,6 +103,24 @@ export function PatchesPage() {
         subtitle={project ? `${project.title} · ${openCount} 条待修` : undefined}
         actions={
           <>
+            <div className="flex overflow-hidden rounded-md border border-line">
+              <button
+                type="button"
+                title="列表视图"
+                className={view === 'list' ? 'flex h-7 w-7 items-center justify-center bg-ink text-white' : 'flex h-7 w-7 items-center justify-center text-muted'}
+                onClick={() => setView('list')}
+              >
+                <List size={13} />
+              </button>
+              <button
+                type="button"
+                title="表格视图"
+                className={view === 'table' ? 'flex h-7 w-7 items-center justify-center bg-ink text-white' : 'flex h-7 w-7 items-center justify-center text-muted'}
+                onClick={() => setView('table')}
+              >
+                <Table2 size={13} />
+              </button>
+            </div>
             <EncryptedTag />
             <button className="btn" onClick={() => setComposer((open) => !open)}>
               <Plus size={14} /> 记一条补丁
@@ -174,6 +193,53 @@ export function PatchesPage() {
               ))}
             </div>
 
+            {view === 'table' ? (
+              <div className="overflow-x-auto rounded-lg border border-line bg-white">
+                <table className="w-full text-left text-[12px]">
+                  <thead className="border-b border-line text-[10px] uppercase tracking-wider text-faint">
+                    <tr>
+                      <th className="px-3 py-2 font-medium">标题</th>
+                      <th className="px-3 py-2 font-medium">章节</th>
+                      <th className="px-3 py-2 font-medium">优先级</th>
+                      <th className="px-3 py-2 font-medium">状态</th>
+                      <th className="px-3 py-2 font-medium">更新时间</th>
+                      <th className="px-3 py-2 font-medium">操作</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {filtered.map((item) => (
+                      <tr key={item.id} className="border-b border-line last:border-0 hover:bg-[#f7f6f3]">
+                        <td className="max-w-[220px] truncate px-3 py-2 text-ink">{item.body.title || '未命名补丁'}</td>
+                        <td className="px-3 py-2">
+                          <button type="button" className="text-brand hover:underline" onClick={() => selectDoc(item.documentId)}>
+                            {docTitle(item.documentId)}
+                          </button>
+                        </td>
+                        <td className={clsx('px-3 py-2', PRIORITY_STYLE[item.priority])}>{PRIORITY_LABEL[item.priority]}</td>
+                        <td className="px-3 py-2 text-muted">{STATUS_LABEL[item.status]}</td>
+                        <td className="px-3 py-2 text-faint">{new Date(item.updatedAt).toLocaleDateString('zh-CN')}</td>
+                        <td className="px-3 py-2">
+                          <div className="flex items-center gap-1">
+                            {item.status === 'open' ? (
+                              <button type="button" title="标记已处理" className="rounded p-1 text-[#5c9a78] hover:bg-black/5" onClick={() => void setStatus(item, 'resolved')}>
+                                <Check size={13} />
+                              </button>
+                            ) : (
+                              <button type="button" title="重新打开" className="rounded p-1 text-muted hover:bg-black/5" onClick={() => void setStatus(item, 'open')}>
+                                <RotateCcw size={13} />
+                              </button>
+                            )}
+                            <button type="button" title="删除" className="rounded p-1 text-[#9a9188] hover:bg-black/5 hover:text-danger" onClick={() => void remove(item)}>
+                              <Trash2 size={12} />
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            ) : (
             <div className="space-y-2">
               {filtered.map((item) => (
                 <div
@@ -243,6 +309,7 @@ export function PatchesPage() {
                 </div>
               ))}
             </div>
+            )}
           </>
         )}
       </ModuleBody>
