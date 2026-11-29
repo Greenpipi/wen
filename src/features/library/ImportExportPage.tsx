@@ -83,7 +83,8 @@ export function ImportExportPage() {
       if (doc.type === 'scene' && doc.parentId && chapterIds.has(doc.parentId)) continue;
       const loaded = await loadDocument(key, doc.id);
       let content = loaded?.content ?? '';
-      if (doc.type === 'chapter') {
+      // 章自己有正文时以章为准；章为空时才把下辖场景按顺序拼起来
+      if (doc.type === 'chapter' && !content.trim()) {
         for (const scene of scenesByChapter.get(doc.id) ?? []) {
           const sceneDoc = await loadDocument(key, scene.id);
           const text = sceneDoc?.content?.trim();

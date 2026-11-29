@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import type { PointerEvent as ReactPointerEvent } from 'react';
 import clsx from 'clsx';
 import {
   Anchor,
@@ -78,8 +79,18 @@ function typeIcon(type: DecryptedDocument['type']) {
   return <Minus size={13} className="shrink-0 text-[#b3ada3]" />;
 }
 
+interface DragState {
+  id: string;
+  title: string;
+  x: number;
+  y: number;
+  overId: string | null;
+  dropParentId: string | null;
+  beforeId: string | null;
+}
+
 export function Sidebar({ mobileOpen, onClose }: SidebarProps) {
-  const { project, projects, docs, current, addDoc, removeDoc, renameDoc, switchProject, deleteProject, selectDoc, loading, ensureDocsTitles } = useWorkspace();
+  const { project, projects, docs, current, addDoc, removeDoc, moveDoc, renameDoc, switchProject, deleteProject, selectDoc, loading, ensureDocsTitles } = useWorkspace();
   const { ownerId, session, signOut, leaveLocalMode, localMode } = useAuth();
   const { mk, lock } = useVault();
   const navigate = useNavigate();
@@ -93,6 +104,126 @@ export function Sidebar({ mobileOpen, onClose }: SidebarProps) {
   const [projectTitle, setProjectTitle] = useState('');
   const [visibleCount, setVisibleCount] = useState(50);
   const switcherRef = useRef<HTMLDivElement | null>(null);
+  const [drag, setDrag] = useState<DragState | null>(null);
+  const dragRef = useRef<DragState | null>(null);
+  const draggedRef = useRef(false);
+
+  function locateDrop(x: number, y: number, movingId: string): Pick<DragState, 'overId' | 'dropParentId' | 'beforeId'> {
+    const empty = { overId: null, dropParentId: null, beforeId: null };
+    const element = document.elementFromPoint(x, y)?.closest('[data-binder-id]') as HTMLElement | null;
+    if (!element) return empty;
+    const targetId = element.dataset.binderId ?? '';
+    if (!targetId || targetId === movingId) return empty;
+    const target = docs.find((item) => item.id === targetId);
+    if (!target) return empty;
+    if (target.type === 'chapter') return { overId: target.id, dropParentId: target.id, beforeId: null };
+    if (target.type === 'scene' && target.parentId) {
+      const rect = element.getBoundingClientRect();
+      const after = y > rect.top + rect.height / 2;
+      const siblings = docs
+        .filter((item) => item.parentId === target.parentId && item.id !== movingId)
+        .sort((a, b) => a.sortOrder - b.sortOrder);
+      const index = siblings.findIndex((item) => item.id === target.id);
+      const next = siblings[after ? index + 1 : index];
+      return { overId: target.id, dropParentId: target.parentId, beforeId: next ? next.id : null };
+    }
+    return empty;
+  }
+
+  useEffect(() => {
+    if (!drag) return;
+    function onMove(event: PointerEvent) {
+      event.preventDefault();
+      const current = dragRef.current;
+      if (!current) return;
+      const next = {
+        ...current,
+        ...locateDrop(event.clientX, event.clientY, current.id),
+        x: event.clientX,
+        y: event.clientY,
+      };
+      dragRef.current = next;
+      setDrag(next);
+    }
+    function finish() {
+      const current = dragRef.current;
+      if (current?.overId) void moveDoc(current.id, current.dropParentId, current.beforeId);
+      window.setTimeout(() => {
+        draggedRef.current = false;
+      }, 0);
+      dragRef.current = null;
+      setDrag(null);
+      document.body.style.userSelect = '';
+    }
+    function onKey(event: KeyboardEvent) {
+      if (event.key === 'Escape') {
+        dragRef.current = null;
+        setDrag(null);
+        document.body.style.userSelect = '';
+      }
+    }
+    const stopTouch = (event: TouchEvent) => event.preventDefault();
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', finish);
+    window.addEventListener('pointercancel', finish);
+    window.addEventListener('touchmove', stopTouch, { passive: false });
+    window.addEventListener('keydown', onKey);
+    document.body.style.userSelect = 'none';
+    return () => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', finish);
+      window.removeEventListener('pointercancel', finish);
+      window.removeEventListener('touchmove', stopTouch);
+      window.removeEventListener('keydown', onKey);
+      document.body.style.userSelect = '';
+    };
+  }, [drag !== null]);
+
+  function startPress(event: ReactPointerEvent<HTMLDivElement>, doc: DecryptedDocument) {
+    if (doc.type !== 'scene') return;
+    if ((event.target as HTMLElement).closest('button,input')) return;
+    if (event.pointerType === 'mouse' && event.button !== 0) return;
+    const startX = event.clientX;
+    const startY = event.clientY;
+    let timer: number | undefined;
+    let started = false;
+    const cleanup = () => {
+      if (timer) window.clearTimeout(timer);
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', cleanup);
+      window.removeEventListener('pointercancel', cleanup);
+    };
+    const begin = () => {
+      if (started) return;
+      started = true;
+      cleanup();
+      draggedRef.current = true;
+      navigator.vibrate?.(8);
+      const state: DragState = {
+        id: doc.id,
+        title: doc.title,
+        x: startX,
+        y: startY,
+        overId: null,
+        dropParentId: doc.parentId,
+        beforeId: null,
+      };
+      dragRef.current = state;
+      setDrag(state);
+    };
+    const onMove = (ev: PointerEvent) => {
+      if (Math.hypot(ev.clientX - startX, ev.clientY - startY) <= 8) return;
+      if (ev.pointerType === 'touch' && !started) {
+        cleanup();
+        return;
+      }
+      begin();
+    };
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', cleanup);
+    window.addEventListener('pointercancel', cleanup);
+    if (event.pointerType === 'touch') timer = window.setTimeout(begin, 280);
+  }
 
   useEffect(() => {
     if (!switcherOpen) return;
@@ -192,15 +323,23 @@ export function Sidebar({ mobileOpen, onClose }: SidebarProps) {
     return (
       <div
         key={doc.id}
-        className="binder-row group"
+        data-binder-id={doc.id}
+        data-binder-type={doc.type}
+        className={clsx(
+          'binder-row group',
+          doc.type === 'scene' && 'md:cursor-grab',
+          drag?.overId === doc.id && 'bg-[#eadfce]',
+        )}
         data-active={current?.id === doc.id}
         data-type={doc.type}
         style={{ paddingLeft: 8 + depth * 14 }}
+        onPointerDown={(event) => startPress(event, doc)}
         onClick={() => {
-          if (isEditing) return;
+          if (isEditing || draggedRef.current) return;
           selectDoc(doc.id);
           onClose();
         }}
+        title={doc.type === 'scene' ? '长按或拖动：排序、移到其他章' : undefined}
       >
         {hasChildren ? (
           <button
@@ -479,6 +618,14 @@ export function Sidebar({ mobileOpen, onClose }: SidebarProps) {
           </div>
         </div>
       </aside>
+      {drag && (
+        <div
+          className="pointer-events-none fixed z-[70] max-w-[220px] -translate-x-1/2 -translate-y-[130%] truncate rounded-md bg-ink/90 px-2.5 py-1 text-[11px] text-white shadow-lg"
+          style={{ left: drag.x, top: drag.y }}
+        >
+          {drag.title || '场景'}
+        </div>
+      )}
     </>
   );
 }

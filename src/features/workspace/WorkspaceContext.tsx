@@ -20,6 +20,7 @@ import {
   saveDocumentContent,
   softDeleteDocument,
   softDeleteProject,
+  placeDocument,
   type DecryptedDocument,
   type DecryptedProject,
   type DocMeta,
@@ -48,6 +49,7 @@ interface WorkspaceValue {
   renameDoc: (id: string, title: string) => Promise<void>;
   addDoc: (parentId: string | null, type: DocType) => Promise<void>;
   removeDoc: (id: string) => Promise<void>;
+  moveDoc: (id: string, parentId: string | null, beforeId: string | null) => Promise<void>;
   deleteProject: (id: string) => Promise<void>;
   switchProject: (id: string) => void;
   selectDoc: (id: string) => void;
@@ -409,6 +411,28 @@ export function WorkspaceProvider({
     [ownerId, projectId, reloadDocs, hasCloud],
   );
 
+  const moveDoc = useCallback(
+    async (id: string, parentId: string | null, beforeId: string | null) => {
+      const doc = docs.find((item) => item.id === id);
+      if (!doc || (doc.type !== 'scene' && doc.type !== 'chapter')) return;
+      const parent = parentId ? docs.find((item) => item.id === parentId) : null;
+      if (parentId && !parent) return;
+      if (doc.type === 'scene' && parent?.type !== 'chapter') return;
+      if (doc.type === 'chapter' && parent && parent.type !== 'part') return;
+      const siblings = docs
+        .filter((item) => item.parentId === parentId && item.id !== id)
+        .sort((a, b) => a.sortOrder - b.sortOrder)
+        .map((item) => item.id);
+      const index = beforeId ? siblings.indexOf(beforeId) : -1;
+      if (index >= 0) siblings.splice(index, 0, id);
+      else siblings.push(id);
+      await placeDocument(id, parentId, siblings);
+      await reloadDocs();
+      if (hasCloud) schedulePush(ownerId);
+    },
+    [docs, reloadDocs, hasCloud, ownerId],
+  );
+
   const switchProject = useCallback((id: string) => {
     localStorage.setItem('wen.last-project', id);
     navigateRef.current(`/p/${id}`);
@@ -469,6 +493,7 @@ export function WorkspaceProvider({
       renameDoc,
       addDoc,
       removeDoc,
+      moveDoc,
       deleteProject,
       switchProject,
       selectDoc,
@@ -491,6 +516,7 @@ export function WorkspaceProvider({
       renameDoc,
       addDoc,
       removeDoc,
+      moveDoc,
       deleteProject,
       switchProject,
       selectDoc,

@@ -370,6 +370,20 @@ export async function softDeleteDocument(id: string): Promise<void> {
   }
 }
 
+export async function placeDocument(
+  id: string,
+  parentId: string | null,
+  orderedIds: string[],
+): Promise<void> {
+  const now = new Date().toISOString();
+  await db.transaction('rw', db.documents, async () => {
+    await db.documents.update(id, { parent_id: parentId, updated_at: now, dirty: 1 });
+    for (let index = 0; index < orderedIds.length; index += 1) {
+      await db.documents.update(orderedIds[index], { sort_order: index, updated_at: now, dirty: 1 });
+    }
+  });
+}
+
 export async function softDeleteProject(id: string): Promise<void> {
   const row = await db.projects.get(id);
   if (!row) return;
