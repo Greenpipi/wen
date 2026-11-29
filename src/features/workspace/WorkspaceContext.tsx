@@ -19,6 +19,7 @@ import {
   renameDocument,
   saveDocumentContent,
   softDeleteDocument,
+  softDeleteProject,
   type DecryptedDocument,
   type DecryptedProject,
   type DocMeta,
@@ -47,6 +48,7 @@ interface WorkspaceValue {
   renameDoc: (id: string, title: string) => Promise<void>;
   addDoc: (parentId: string | null, type: DocType) => Promise<void>;
   removeDoc: (id: string) => Promise<void>;
+  deleteProject: (id: string) => Promise<void>;
   switchProject: (id: string) => void;
   selectDoc: (id: string) => void;
   reloadDocs: () => Promise<void>;
@@ -411,6 +413,37 @@ export function WorkspaceProvider({
     localStorage.setItem('wen.last-project', id);
     navigateRef.current(`/p/${id}`);
   }, []);
+
+  const deleteProject = useCallback(
+    async (id: string) => {
+      await softDeleteProject(id);
+      if (hasCloud) schedulePush(ownerId);
+      if (!mk) return;
+      if (id !== projectId) {
+        setProjects(await listProjects(mk, ownerId));
+        return;
+      }
+      if (timerRef.current) {
+        window.clearTimeout(timerRef.current);
+        timerRef.current = null;
+      }
+      draftRef.current = null;
+      savedSignatureRef.current = null;
+      docIdRef.current = null;
+      titleCacheRef.current.clear();
+      const rest = await listProjects(mk, ownerId);
+      setProjects(rest);
+      const next = rest[rest.length - 1];
+      if (next) {
+        localStorage.setItem('wen.last-project', next.id);
+        navigateRef.current(`/p/${next.id}`, { replace: true });
+      } else {
+        localStorage.removeItem('wen.last-project');
+        navigateRef.current('/', { replace: true });
+      }
+    },
+    [hasCloud, ownerId, projectId, mk],
+  );
   const selectDoc = useCallback((id: string) => navigateRef.current(`/p/${projectId}/d/${id}`), [projectId]);
   const markSyncing = useCallback(() => {
     if (!hasCloud) return;
@@ -436,6 +469,7 @@ export function WorkspaceProvider({
       renameDoc,
       addDoc,
       removeDoc,
+      deleteProject,
       switchProject,
       selectDoc,
       reloadDocs,
@@ -457,6 +491,7 @@ export function WorkspaceProvider({
       renameDoc,
       addDoc,
       removeDoc,
+      deleteProject,
       switchProject,
       selectDoc,
       reloadDocs,

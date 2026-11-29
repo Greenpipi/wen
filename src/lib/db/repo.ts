@@ -370,6 +370,20 @@ export async function softDeleteDocument(id: string): Promise<void> {
   }
 }
 
+export async function softDeleteProject(id: string): Promise<void> {
+  const row = await db.projects.get(id);
+  if (!row) return;
+  const now = new Date().toISOString();
+  await db.projects.put({ ...row, deleted_at: now, updated_at: now, dirty: 1 });
+  const docs = await db.documents.where('project_id').equals(id).toArray();
+  const alive = docs.filter((doc) => !doc.deleted_at);
+  if (alive.length) {
+    await db.documents.bulkPut(
+      alive.map((doc) => ({ ...doc, deleted_at: now, updated_at: now, dirty: 1 })),
+    );
+  }
+}
+
 export async function getProjectRow(projectId: string): Promise<LocalProject | undefined> {
   return db.projects.get(projectId);
 }

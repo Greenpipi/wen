@@ -79,7 +79,7 @@ function typeIcon(type: DecryptedDocument['type']) {
 }
 
 export function Sidebar({ mobileOpen, onClose }: SidebarProps) {
-  const { project, projects, docs, current, addDoc, removeDoc, renameDoc, switchProject, selectDoc, loading, ensureDocsTitles } = useWorkspace();
+  const { project, projects, docs, current, addDoc, removeDoc, renameDoc, switchProject, deleteProject, selectDoc, loading, ensureDocsTitles } = useWorkspace();
   const { ownerId, session, signOut, leaveLocalMode, localMode } = useAuth();
   const { mk, lock } = useVault();
   const navigate = useNavigate();
@@ -168,6 +168,12 @@ export function Sidebar({ mobileOpen, onClose }: SidebarProps) {
     setNewProject(false);
     setSwitcherOpen(false);
     navigate(`/p/${created.id}`);
+  }
+
+  async function removeProject(id: string, title: string) {
+    if (!window.confirm(`删除作品“${title}”？其中的正文、设定和资料会一起删除，无法恢复。`)) return;
+    setSwitcherOpen(false);
+    await deleteProject(id);
   }
 
   function toggle(id: string) {
@@ -275,49 +281,71 @@ export function Sidebar({ mobileOpen, onClose }: SidebarProps) {
       {mobileOpen && <div className="fixed inset-0 z-30 bg-black/20 md:hidden" onClick={onClose} />}
       <aside
         className={clsx(
-          'fixed inset-y-0 left-0 z-40 flex w-[264px] shrink-0 flex-col border-r border-line bg-sidebar transition-transform md:static md:translate-x-0',
+          'fixed inset-y-0 left-0 z-40 flex w-[264px] shrink-0 flex-col rounded-r-2xl border-r border-line bg-sidebar shadow-xl transition-transform md:static md:translate-x-0 md:rounded-none md:shadow-none',
           mobileOpen ? 'translate-x-0' : '-translate-x-full',
         )}
       >
         <div className="px-3 pb-2 pt-3">
-          <div className="relative" ref={switcherRef}>
+          <div className="relative flex items-center gap-1" ref={switcherRef}>
             <button
               type="button"
-              className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left transition-colors hover:bg-black/5"
+              className="flex min-w-0 flex-1 items-center gap-2 rounded-md px-2 py-1.5 text-left transition-colors hover:bg-black/5"
               onClick={() => setSwitcherOpen((open) => !open)}
             >
               <div className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-ink text-[12px] font-semibold text-white">
                 闻
               </div>
               <div className="min-w-0 flex-1">
-                <div className="truncate text-[13px] font-medium">{project?.title ?? '未命名作品'}</div>
+                <div className="flex items-center gap-1">
+                  <span className="truncate text-[13px] font-medium">{project?.title ?? '未命名作品'}</span>
+                  <ChevronDown size={11} className="shrink-0 text-faint" />
+                </div>
                 <div className="truncate text-[10px] text-faint">
                   {project?.subtitle || (localMode ? '本地试用' : session?.user.email ?? '已加密')}
                 </div>
               </div>
-              <ChevronDown size={13} className="text-faint" />
+            </button>
+            <button
+              type="button"
+              aria-label="关闭目录"
+              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-muted hover:bg-black/5 md:hidden"
+              onClick={onClose}
+            >
+              <X size={16} />
             </button>
 
             {switcherOpen && (
-              <div className="wen-fade absolute left-0 right-0 top-[42px] z-50 rounded-lg border border-line bg-white p-1.5 shadow-[0_12px_32px_rgba(30,25,20,0.12)]">
+              <div className="wen-fade absolute -left-3 -right-3 top-full z-50 mt-1 max-h-[65vh] overflow-y-auto rounded-xl border border-line bg-white p-2 shadow-[0_12px_32px_rgba(30,25,20,0.14)]">
                 <div className="px-2 pb-1 pt-1 text-[10px] uppercase tracking-wider text-faint">作品</div>
                 {projects.map((item) => (
-                  <button
+                  <div
                     key={item.id}
-                    type="button"
                     className={clsx(
-                      'flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-[12px] hover:bg-[#f2f0ec]',
+                      'flex items-center gap-1 rounded-md',
                       item.id === project?.id && 'bg-[#f2f0ec]',
                     )}
-                    onClick={() => {
-                      setSwitcherOpen(false);
-                      switchProject(item.id);
-                    }}
                   >
-                    <BookOpen size={13} className="text-muted" />
-                    <span className="min-w-0 flex-1 truncate">{item.title}</span>
-                    {item.id === project?.id && <span className="text-[10px] text-brand">当前</span>}
-                  </button>
+                    <button
+                      type="button"
+                      className="flex min-w-0 flex-1 items-center gap-2 rounded-md px-2 py-2 text-left text-[12px] hover:bg-[#f2f0ec]"
+                      onClick={() => {
+                        setSwitcherOpen(false);
+                        switchProject(item.id);
+                      }}
+                    >
+                      <BookOpen size={13} className="shrink-0 text-muted" />
+                      <span className="min-w-0 flex-1 truncate">{item.title}</span>
+                      {item.id === project?.id && <span className="shrink-0 text-[10px] text-brand">当前</span>}
+                    </button>
+                    <button
+                      type="button"
+                      aria-label={`删除作品 ${item.title}`}
+                      className="mr-1 flex h-7 w-7 shrink-0 items-center justify-center rounded text-[#a8a096] hover:bg-black/5 hover:text-danger"
+                      onClick={() => void removeProject(item.id, item.title)}
+                    >
+                      <Trash2 size={12} />
+                    </button>
+                  </div>
                 ))}
                 <div className="my-1 h-px bg-line" />
                 {newProject ? (
@@ -450,14 +478,6 @@ export function Sidebar({ mobileOpen, onClose }: SidebarProps) {
             </button>
           </div>
         </div>
-
-        <button
-          type="button"
-          className="absolute right-2 top-2 rounded p-1 text-muted hover:bg-black/5 md:hidden"
-          onClick={onClose}
-        >
-          <X size={16} />
-        </button>
       </aside>
     </>
   );
