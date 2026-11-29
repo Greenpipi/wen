@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useLocation, useParams } from 'react-router-dom';
-import clsx from 'clsx';
 import { Minimize2, X } from 'lucide-react';
+import { Collapse } from '@/components/Collapse';
 import { Sidebar } from '@/features/workspace/Sidebar';
 import { PageHeader } from '@/features/workspace/PageHeader';
 import { EditorPane } from '@/features/workspace/EditorPane';
@@ -38,14 +38,9 @@ function WorkspaceShell({ section }: { section?: string }) {
           ) : (
             <>
               {!focus && (
-                <div
-                  className={clsx(
-                    'shrink-0 overflow-hidden transition-[max-height,opacity] duration-200 ease-out',
-                    chromeHidden ? 'max-h-0 opacity-0' : 'max-h-[260px] opacity-100',
-                  )}
-                >
+                <Collapse open={!chromeHidden} className="shrink-0">
                   <PageHeader onOpenSidebar={() => setSidebarOpen(true)} onOpenProperties={() => setPropertiesOpen(true)} />
-                </div>
+                </Collapse>
               )}
               <div className="flex min-h-0 flex-1">
                 <EditorPane />
@@ -65,14 +60,9 @@ function WorkspaceShell({ section }: { section?: string }) {
         )}
       </div>
       {!focus && (
-        <div
-          className={clsx(
-            'shrink-0 overflow-hidden transition-[max-height,opacity] duration-200 ease-out md:hidden',
-            chromeHidden ? 'max-h-0 opacity-0' : 'max-h-[120px] opacity-100',
-          )}
-        >
+        <Collapse open={!chromeHidden} className="shrink-0 md:hidden">
           <MobileNav section={section} onOpenSidebar={() => setSidebarOpen(true)} />
-        </div>
+        </Collapse>
       )}
       {conflictNotice && (
         <div className="absolute left-1/2 top-3 z-30 w-[min(92vw,440px)] -translate-x-1/2 rounded-xl border border-amber-300/80 bg-amber-50 px-4 py-3 text-[12px] leading-relaxed text-amber-900 shadow-lg">

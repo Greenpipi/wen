@@ -17,6 +17,7 @@ import {
   Wrench,
 } from 'lucide-react';
 import clsx from 'clsx';
+import { Collapse } from '@/components/Collapse';
 import { useWorkspace } from '@/features/workspace/WorkspaceContext';
 import { useImmersiveChrome } from '@/features/workspace/ImmersiveChrome';
 import { useAuth } from '@/features/auth/AuthContext';
@@ -318,12 +319,7 @@ export function EditorPane() {
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <div
-        className={clsx(
-          'shrink-0 overflow-hidden transition-[max-height,opacity] duration-200 ease-out',
-          chromeHidden ? 'max-h-0 opacity-0' : 'max-h-[64px] opacity-100',
-        )}
-      >
+      <Collapse open={!chromeHidden} className="shrink-0">
       <div className="flex items-center gap-0.5 overflow-x-auto border-b border-line px-4 py-1.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden md:px-8">
         <ToolButton title="粗体" active={editor?.isActive('bold')} onClick={() => editor?.chain().focus().toggleBold().run()}>
           <Bold size={15} />
@@ -368,7 +364,7 @@ export function EditorPane() {
           </ToolButton>
         )}
       </div>
-      </div>
+      </Collapse>
 
       {continuous && (current.type === 'part' || current.type === 'chapter') ? (
         <ContinuousEditor rootDoc={current} />

@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import clsx from 'clsx';
 import { Lock } from 'lucide-react';
+import { Collapse } from '@/components/Collapse';
 import { useImmersiveChrome } from '@/features/workspace/ImmersiveChrome';
 
 export function ModuleHeader({
@@ -16,17 +17,19 @@ export function ModuleHeader({
   return (
     <header
       className={clsx(
-        'shrink-0 overflow-hidden border-b transition-[max-height,opacity] duration-200 ease-out',
-        chromeHidden ? 'max-h-0 border-transparent opacity-0' : 'max-h-[200px] border-line opacity-100',
+        'shrink-0 border-b transition-colors duration-200',
+        chromeHidden ? 'border-transparent' : 'border-line',
       )}
     >
-      <div className="mx-auto flex max-w-[920px] items-end justify-between gap-2 px-6 pb-4 pt-5 md:gap-4 md:px-10">
-        <div className="min-w-0">
-          {subtitle && <div className="mb-1 truncate text-[11px] text-faint">{subtitle}</div>}
-          <h1 className="truncate font-serif text-[20px] leading-tight text-ink md:text-[24px]">{title}</h1>
+      <Collapse open={!chromeHidden}>
+        <div className="mx-auto flex max-w-[920px] items-end justify-between gap-2 px-6 pb-4 pt-5 md:gap-4 md:px-10">
+          <div className="min-w-0">
+            {subtitle && <div className="mb-1 truncate text-[11px] text-faint">{subtitle}</div>}
+            <h1 className="truncate font-serif text-[20px] leading-tight text-ink md:text-[24px]">{title}</h1>
+          </div>
+          <div className="flex shrink-0 flex-wrap items-center justify-end gap-1.5 md:gap-2">{actions}</div>
         </div>
-        <div className="flex shrink-0 flex-wrap items-center justify-end gap-1.5 md:gap-2">{actions}</div>
-      </div>
+      </Collapse>
     </header>
   );
 }

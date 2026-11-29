@@ -37,11 +37,11 @@ export function useImmersiveChromeState(pathname: string): ImmersiveChromeValue 
     lastTop.current = top;
     // 文档切换、恢复位置这类大跳变不算用户滚动
     if (Math.abs(delta) > 240) return;
-    if (top <= 12) {
+    if (top <= 16) {
       setHidden(false);
-    } else if (delta > 4) {
+    } else if (delta > 6) {
       setHidden(true);
-    } else if (delta < -4) {
+    } else if (delta < -6) {
       setHidden(false);
     }
   }, []);
