@@ -1,0 +1,195 @@
+import { useEffect, useMemo, useState } from 'react';
+import { AlertTriangle, CheckCircle2, ClipboardList, ListTree } from 'lucide-react';
+import clsx from 'clsx';
+import { useWorkspace } from '@/features/workspace/WorkspaceContext';
+import { loadDocument } from '@/lib/db/repo';
+import { listAnnotations, listForeshadows } from '@/lib/db/library';
+import { ModuleBody, ModuleHeader } from '@/features/library/LibraryUI';
+
+interface OutlineRow {
+  id: string;
+  title: string;
+  type: string;
+  wordCount: number;
+  synopsis: string;
+  goal: string;
+  conflict: string;
+  outcome: string;
+  noteCount: number;
+}
+
+export function ChecksPage() {
+  const { project, docs, key, selectDoc } = useWorkspace();
+  const [rows, setRows] = useState<OutlineRow[]>([]);
+  const [openPatches, setOpenPatches] = useState(0);
+  const [plantedForeshadows, setPlantedForeshadows] = useState(0);
+  const [scanning, setScanning] = useState(true);
+
+  useEffect(() => {
+    let active = true;
+    if (!key || !project) return;
+    (async () => {
+      setScanning(true);
+      const [annotations, foreshadows] = await Promise.all([
+        listAnnotations(key, project.id),
+        listForeshadows(key, project.id),
+      ]);
+      const next: OutlineRow[] = [];
+      for (const doc of docs) {
+        if (doc.type === 'part') continue;
+        const loaded = await loadDocument(key, doc.id);
+        const meta = loaded?.meta ?? {};
+        next.push({
+          id: doc.id,
+          title: doc.title,
+          type: doc.type,
+          wordCount: doc.wordCount,
+          synopsis: meta.synopsis ?? '',
+          goal: meta.sceneGoal ?? '',
+          conflict: meta.sceneConflict ?? '',
+          outcome: meta.sceneOutcome ?? '',
+          noteCount: annotations.filter((item) => item.documentId === doc.id).length,
+        });
+      }
+      if (!active) return;
+      setRows(next);
+      setOpenPatches(annotations.filter((item) => item.kind === 'patch' && item.status === 'open').length);
+      setPlantedForeshadows(foreshadows.filter((item) => item.status === 'planted').length);
+      setScanning(false);
+    })();
+    return () => {
+      active = false;
+    };
+  }, [key, project, docs]);
+
+  const issues = useMemo(() => {
+    const list: { id: string; level: 'error' | 'warn'; text: string; docId?: string }[] = [];
+    const titles = new Map<string, number>();
+    for (const row of rows) titles.set(row.title, (titles.get(row.title) ?? 0) + 1);
+    for (const row of rows) {
+      if (!row.title.trim() || row.title === '未命名') list.push({ id: `t-${row.id}`, level: 'error', text: '章节没有标题', docId: row.id });
+      if (row.wordCount === 0) list.push({ id: `w-${row.id}`, level: 'error', text: `「${row.title}」还是空的`, docId: row.id });
+      if ((titles.get(row.title) ?? 0) > 1) list.push({ id: `d-${row.id}`, level: 'warn', text: `标题重复：「${row.title}」`, docId: row.id });
+      if (!row.synopsis) list.push({ id: `s-${row.id}`, level: 'warn', text: `「${row.title}」缺少场景摘要`, docId: row.id });
+      if (!row.goal || !row.conflict || !row.outcome) list.push({ id: `c-${row.id}`, level: 'warn', text: `「${row.title}」场景卡不完整`, docId: row.id });
+    }
+    if (openPatches > 0) list.push({ id: 'patches', level: 'warn', text: `还有 ${openPatches} 条补丁未处理` });
+    if (plantedForeshadows > 0) list.push({ id: 'foreshadow', level: 'warn', text: `还有 ${plantedForeshadows} 条伏笔未回收` });
+    return list;
+  }, [rows, openPatches, plantedForeshadows]);
+
+  const totalWords = rows.reduce((sum, row) => sum + row.wordCount, 0);
+  const errorCount = issues.filter((item) => item.level === 'error').length;
+
+  return (
+    <div className="flex min-h-0 flex-1 flex-col bg-canvas">
+      <ModuleHeader
+        title="体检"
+        subtitle={project ? `${project.title} · 反向大纲与连续性` : undefined}
+      />
+      <ModuleBody>
+        <div className="grid grid-cols-3 gap-3">
+          <div className="rounded-lg border border-line bg-white px-4 py-3">
+            <div className="text-[11px] text-faint">章节 / 场景</div>
+            <div className="mt-1 font-serif text-[22px] text-ink">{rows.length}</div>
+          </div>
+          <div className="rounded-lg border border-line bg-white px-4 py-3">
+            <div className="text-[11px] text-faint">全书字数</div>
+            <div className="mt-1 font-serif text-[22px] text-ink">{totalWords.toLocaleString('zh-CN')}</div>
+          </div>
+          <div className="rounded-lg border border-line bg-white px-4 py-3">
+            <div className="text-[11px] text-faint">硬性问题</div>
+            <div className={clsx('mt-1 font-serif text-[22px]', errorCount ? 'text-danger' : 'text-ink')}>{errorCount}</div>
+          </div>
+        </div>
+
+        <section className="mt-4 rounded-lg border border-line bg-white p-4">
+          <h2 className="mb-3 inline-flex items-center gap-1.5 text-[13px] font-medium text-ink">
+            <AlertTriangle size={14} className="text-[#a07a4a]" /> 连续性与完整性
+          </h2>
+          {scanning ? (
+            <p className="text-[12px] text-faint">正在检查…</p>
+          ) : issues.length === 0 ? (
+            <p className="inline-flex items-center gap-1.5 text-[12px] text-[#3f7d5c]">
+              <CheckCircle2 size={14} /> 没有发现明显问题。
+            </p>
+          ) : (
+            <div className="space-y-1">
+              {issues.map((issue) => (
+                <button
+                  key={issue.id}
+                  type="button"
+                  disabled={!issue.docId}
+                  onClick={() => issue.docId && selectDoc(issue.docId)}
+                  className={clsx(
+                    'flex w-full items-center gap-2 rounded-md border border-line bg-[#fbfaf8] px-2.5 py-1.5 text-left text-[12px]',
+                    issue.docId && 'hover:border-line-strong',
+                  )}
+                >
+                  <span className={clsx('h-1.5 w-1.5 rounded-full', issue.level === 'error' ? 'bg-danger' : 'bg-[#c2a45a]')} />
+                  <span className="min-w-0 flex-1 truncate text-muted">{issue.text}</span>
+                </button>
+              ))}
+            </div>
+          )}
+        </section>
+
+        <section className="mt-4 rounded-lg border border-line bg-white p-4">
+          <h2 className="mb-3 inline-flex items-center gap-1.5 text-[13px] font-medium text-ink">
+            <ListTree size={14} className="text-[#8a8378]" /> 反向大纲
+          </h2>
+          {rows.length === 0 ? (
+            <p className="text-[12px] text-faint">还没有章节。</p>
+          ) : (
+            <div className="space-y-1.5">
+              {rows.map((row) => (
+                <button
+                  key={row.id}
+                  type="button"
+                  onClick={() => selectDoc(row.id)}
+                  className="block w-full rounded-md border border-line px-3 py-2 text-left hover:border-line-strong"
+                >
+                  <div className="flex items-center gap-2">
+                    <span className="truncate text-[13px] text-ink">{row.title}</span>
+                    <span className="ml-auto shrink-0 text-[10px] text-faint">{row.wordCount.toLocaleString('zh-CN')} 字</span>
+                  </div>
+                  <div className="mt-0.5 text-[11px] leading-5 text-muted">
+                    {row.synopsis || '（无摘要）'}
+                    {row.goal || row.conflict || row.outcome ? (
+                      <span className="text-faint"> · {[row.goal, row.conflict, row.outcome].filter(Boolean).join(' → ')}</span>
+                    ) : null}
+                  </div>
+                </button>
+              ))}
+            </div>
+          )}
+        </section>
+
+        <section className="mt-4 rounded-lg border border-line bg-white p-4">
+          <h2 className="mb-3 inline-flex items-center gap-1.5 text-[13px] font-medium text-ink">
+            <ClipboardList size={14} className="text-[#8a8378]" /> 发布检查清单
+          </h2>
+          <div className="space-y-1.5">
+            {[
+              { ok: Boolean(project?.title), text: '作品有标题' },
+              { ok: rows.length > 0, text: '至少有一个章节' },
+              { ok: errorCount === 0, text: '没有空章节 / 缺标题' },
+              { ok: openPatches === 0, text: '补丁已处理完' },
+              { ok: plantedForeshadows === 0, text: '伏笔已回收或标记放弃' },
+            ].map((item) => (
+              <div key={item.text} className="flex items-center gap-2 text-[12px]">
+                {item.ok ? (
+                  <CheckCircle2 size={13} className="text-[#3f7d5c]" />
+                ) : (
+                  <AlertTriangle size={13} className="text-[#c2a45a]" />
+                )}
+                <span className="text-muted">{item.text}</span>
+              </div>
+            ))}
+          </div>
+          <p className="mt-3 text-[10px] leading-4 text-faint">导出前记得在 AO3 填写标题、摘要、tags、warnings 与字数。</p>
+        </section>
+      </ModuleBody>
+    </div>
+  );
+}

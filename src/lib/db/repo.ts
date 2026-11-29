@@ -29,6 +29,12 @@ export interface DocMeta {
   tags?: string[];
   synopsis?: string;
   notes?: string;
+  povCharacterId?: string;
+  locationId?: string;
+  characterIds?: string[];
+  sceneGoal?: string;
+  sceneConflict?: string;
+  sceneOutcome?: string;
 }
 
 export interface DecryptedDocument {

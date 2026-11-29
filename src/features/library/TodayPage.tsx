@@ -76,7 +76,7 @@ export function TodayPage() {
         getTodayLog(project.id),
         listAnnotations(key, project.id),
         listForeshadows(key, project.id),
-        listWritingLogs(project.id, 30),
+        listWritingLogs(project.id, 84),
         listPlanItems(key, project.id),
       ]);
       if (!active) return;
@@ -170,8 +170,20 @@ export function TodayPage() {
     markSyncing();
   }
 
-  const recent = logs.slice(0, 14).reverse();
-  const maxWords = Math.max(1, ...recent.map((row) => row.words_added));
+  const heatmap = useMemo(() => {
+    const wordsByDate = new Map(logs.map((row) => [row.log_date, row.words_added]));
+    const today = new Date();
+    const start = new Date(today);
+    start.setDate(today.getDate() - today.getDay() - 11 * 7);
+    const cells: { date: string; words: number; future: boolean }[] = [];
+    for (let i = 0; i < 84; i += 1) {
+      const day = new Date(start);
+      day.setDate(start.getDate() + i);
+      const key = todayKey(day);
+      cells.push({ date: key, words: wordsByDate.get(key) ?? 0, future: day > today });
+    }
+    return cells;
+  }, [logs]);
 
   return (
     <div className="flex min-h-0 flex-1 flex-col bg-canvas">
@@ -346,19 +358,32 @@ export function TodayPage() {
           </div>
         </div>
 
-        {recent.length > 0 && (
+        {logs.length > 0 && (
           <div className="mt-4 rounded-lg border border-line bg-white p-4">
-            <div className="mb-3 text-[12px] font-medium text-ink">近 14 天写作</div>
-            <div className="flex h-24 items-end gap-1.5">
-              {recent.map((row) => (
-                <div key={row.id} className="flex min-w-0 flex-1 flex-col items-center justify-end gap-1" title={`${row.log_date} · ${row.words_added} 字`}>
+            <div className="mb-3 flex items-center justify-between">
+              <span className="text-[12px] font-medium text-ink">近 12 周写作</span>
+              <span className="flex items-center gap-1 text-[9px] text-faint">
+                少
+                {['#f1efec', '#ddd6fd', '#b9acf5', '#8b7df0', '#5b4bd6'].map((color) => (
+                  <span key={color} className="h-2.5 w-2.5 rounded-[2px]" style={{ background: color }} />
+                ))}
+                多
+              </span>
+            </div>
+            <div className="grid grid-flow-col grid-rows-7 gap-[3px]">
+              {heatmap.map((cell) => {
+                const level =
+                  cell.words <= 0 ? 0 : cell.words < 500 ? 1 : cell.words < 1500 ? 2 : cell.words < 3000 ? 3 : 4;
+                const colors = ['#f1efec', '#ddd6fd', '#b9acf5', '#8b7df0', '#5b4bd6'];
+                return (
                   <div
-                    className={clsx('w-full rounded-sm', row.words_added > 0 ? 'bg-brand/70' : 'bg-[#f1efec]')}
-                    style={{ height: `${Math.max(4, (row.words_added / maxWords) * 80)}px` }}
+                    key={cell.date}
+                    title={`${cell.date} · ${cell.words} 字`}
+                    className={clsx('h-3 w-3 rounded-[2px]', cell.future && 'opacity-30')}
+                    style={{ background: colors[level] }}
                   />
-                  <span className="text-[8px] text-faint">{row.log_date.slice(5)}</span>
-                </div>
-              ))}
+                );
+              })}
             </div>
           </div>
         )}

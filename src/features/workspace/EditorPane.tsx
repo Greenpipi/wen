@@ -5,12 +5,12 @@ import Placeholder from '@tiptap/extension-placeholder';
 import {
   Anchor,
   Bold,
+  Columns2,
   Heading2,
   Italic,
   List,
   Quote,
   Redo2,
-  SpellCheck,
   Strikethrough,
   Undo2,
   Wrench,
@@ -18,11 +18,10 @@ import {
 import clsx from 'clsx';
 import { useWorkspace } from '@/features/workspace/WorkspaceContext';
 import { useAuth } from '@/features/auth/AuthContext';
+import { loadDocument } from '@/lib/db/repo';
 import { createAnnotation, createForeshadow, listAnnotationsForDocument, type DecryptedAnnotation } from '@/lib/db/library';
 import { createAnnotationExtension } from '@/features/workspace/annotationExtension';
-import { readingMinutes } from '@/lib/text/proofread';
-import { countWords } from '@/lib/text/wordCount';
-import { ProofreadPanel } from '@/features/workspace/ProofreadPanel';
+import { countWords, readingMinutes } from '@/lib/text/wordCount';
 import { SaveBadge } from '@/features/workspace/PageHeader';
 
 function ToolButton({
@@ -57,11 +56,13 @@ function ToolButton({
 }
 
 export function EditorPane() {
-  const { current, updateDraft, docs, selectDoc, addDoc, key, project, markSyncing, contentRevision } = useWorkspace();
+  const { current, updateDraft, docs, selectDoc, addDoc, key, project, markSyncing } = useWorkspace();
   const { ownerId } = useAuth();
   const [toast, setToast] = useState<string | null>(null);
-  const [showProof, setShowProof] = useState(false);
   const [selectionWords, setSelectionWords] = useState(0);
+  const [showRef, setShowRef] = useState(false);
+  const [refTitle, setRefTitle] = useState('');
+  const [refContent, setRefContent] = useState('');
   const toastTimer = useRef<number | null>(null);
   const draftRef = useRef(updateDraft);
   draftRef.current = updateDraft;
@@ -107,30 +108,6 @@ export function EditorPane() {
     editor.view.dispatch(editor.state.tr.setMeta('annRefresh', true));
   }
 
-  function locate(needle: string) {
-    if (!editor) return;
-    const cleaned = needle.replace(/…/g, '').trim();
-    if (!cleaned) return;
-    let found = -1;
-    editor.state.doc.descendants((node, pos) => {
-      if (found >= 0) return false;
-      if (node.isText && node.text) {
-        const index = node.text.indexOf(cleaned);
-        if (index >= 0) {
-          found = pos + index;
-          return false;
-        }
-      }
-      return undefined;
-    });
-    if (found >= 0) {
-      editor.chain().focus().setTextSelection({ from: found, to: found + cleaned.length }).run();
-      setShowProof(false);
-    } else {
-      flash('当前段落外，或已被修改，找不到原文');
-    }
-  }
-
   const editor = useEditor({
     extensions: [
       StarterKit.configure({ heading: { levels: [2, 3] } }),
@@ -172,12 +149,28 @@ export function EditorPane() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key, current?.id, editor]);
 
-  // 恢复版本后把新内容写入编辑器
+  // 分屏参考：加载上一篇正文
   useEffect(() => {
-    if (!editor || contentRevision === 0) return;
-    editor.commands.setContent(current?.content ?? '', false);
+    let active = true;
+    if (!showRef || !key || !current) return;
+    const index = docs.findIndex((doc) => doc.id === current.id);
+    const previous = index > 0 ? docs[index - 1] : null;
+    if (!previous) {
+      setRefTitle('');
+      setRefContent('');
+      return;
+    }
+    (async () => {
+      const loaded = await loadDocument(key, previous.id);
+      if (!active) return;
+      setRefTitle(previous.title);
+      setRefContent(loaded?.content ?? '');
+    })();
+    return () => {
+      active = false;
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [contentRevision, editor]);
+  }, [showRef, key, current?.id, docs]);
 
   if (!current) {
     return (
@@ -244,15 +237,44 @@ export function EditorPane() {
           <Redo2 size={15} />
         </ToolButton>
         <span className="mx-1.5 h-4 w-px bg-line" />
-        <ToolButton title="校对" onClick={() => setShowProof(true)}>
-          <SpellCheck size={15} />
+        <ToolButton title="分屏参考" active={showRef} onClick={() => setShowRef((value) => !value)}>
+          <Columns2 size={15} />
         </ToolButton>
       </div>
 
-      <div className="min-h-0 flex-1 overflow-y-auto">
-        <div className="wen-editor mx-auto max-w-[760px] px-6 pb-40 pt-7 md:px-10">
-          <EditorContent editor={editor} />
+      <div className="flex min-h-0 flex-1">
+        <div className="min-h-0 flex-1 overflow-y-auto">
+          <div className="wen-editor mx-auto max-w-[760px] px-6 pb-40 pt-7 md:px-10">
+            <EditorContent editor={editor} />
+          </div>
         </div>
+        {showRef && (
+          <aside className="hidden w-[280px] shrink-0 overflow-y-auto border-l border-line bg-[#fbfaf8] p-4 lg:block">
+            <div className="field-label">当前场景</div>
+            <p className="mb-1 text-[12px] text-ink">{current.title}</p>
+            <p className="mb-3 text-[11px] leading-5 text-muted">
+              {[
+                current.meta.sceneGoal && `目标：${current.meta.sceneGoal}`,
+                current.meta.sceneConflict && `冲突：${current.meta.sceneConflict}`,
+                current.meta.sceneOutcome && `结果：${current.meta.sceneOutcome}`,
+                current.meta.synopsis && `摘要：${current.meta.synopsis}`,
+              ]
+                .filter(Boolean)
+                .join('\n') || '还没有填写场景卡与摘要。'}
+            </p>
+            <div className="field-label">上一篇</div>
+            {refTitle ? (
+              <>
+                <p className="mb-1 text-[12px] text-ink">{refTitle}</p>
+                <p className="whitespace-pre-wrap text-[11px] leading-6 text-muted">
+                  {refContent.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(-1200) || '（空）'}
+                </p>
+              </>
+            ) : (
+              <p className="text-[11px] text-faint">这是第一篇，没有上一篇。</p>
+            )}
+          </aside>
+        )}
       </div>
 
       <div className="flex items-center justify-between border-t border-line px-4 py-1.5 text-[11px] text-faint md:px-8">
@@ -269,14 +291,6 @@ export function EditorPane() {
         </span>
         <SaveBadge />
       </div>
-
-      {showProof && (
-        <ProofreadPanel
-          text={editor?.state.doc.textBetween(0, editor.state.doc.content.size, '\n') ?? ''}
-          onClose={() => setShowProof(false)}
-          onLocate={locate}
-        />
-      )}
 
       {toast && (
         <div className="wen-fade fixed bottom-6 left-1/2 z-50 -translate-x-1/2 rounded-full bg-ink px-4 py-1.5 text-[12px] text-white shadow-lg">

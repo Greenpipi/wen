@@ -9,3 +9,7 @@ export function countWords(text: string): number {
   const latin = plain.match(/[A-Za-z0-9]+(?:['’.-][A-Za-z0-9]+)*/g)?.length ?? 0;
   return cjk + latin;
 }
+
+export function readingMinutes(wordCount: number): number {
+  return Math.max(1, Math.round(wordCount / 400));
+}

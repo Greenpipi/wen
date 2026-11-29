@@ -2,11 +2,9 @@ import {
   db,
   type LocalAnnotation,
   type LocalBoard,
-  type LocalBoardVersion,
   type LocalCharacter,
   type LocalCharacterAlias,
   type LocalDocument,
-  type LocalDocumentVersion,
   type LocalForeshadow,
   type LocalInspiration,
   type LocalInspirationUsage,
@@ -237,33 +235,6 @@ function projectLinkPayload(row: LocalProjectLink) {
   };
 }
 
-function documentVersionPayload(row: LocalDocumentVersion) {
-  return {
-    id: row.id,
-    document_id: row.document_id,
-    project_id: row.project_id,
-    owner_id: row.owner_id,
-    title_ct: row.title_ct,
-    content_ct: row.content_ct,
-    meta_ct: row.meta_ct,
-    word_count: row.word_count,
-    label_ct: row.label_ct,
-    created_at: row.created_at,
-  };
-}
-
-function boardVersionPayload(row: LocalBoardVersion) {
-  return {
-    id: row.id,
-    board_id: row.board_id,
-    project_id: row.project_id,
-    owner_id: row.owner_id,
-    label_ct: row.label_ct,
-    scene_ct: row.scene_ct,
-    created_at: row.created_at,
-  };
-}
-
 function usagePayload(row: LocalInspirationUsage) {
   return {
     id: row.id,
@@ -362,8 +333,6 @@ export async function pullProjectLibrary(ownerId: string, projectId: string): Pr
     { local: 'relationships', remote: 'relationships' },
     { local: 'characterAliases', remote: 'character_aliases' },
     { local: 'writingPlanItems', remote: 'writing_plan_items' },
-    { local: 'documentVersions', remote: 'document_versions' },
-    { local: 'boardVersions', remote: 'board_versions' },
   ];
 
   for (const entry of scoped) {
@@ -535,28 +504,6 @@ export async function pushDirty(ownerId: string): Promise<number> {
       await pushRows('project_links', projectLinks, projectLinkPayload);
       await db.projectLinks.bulkPut(projectLinks.map((row) => ({ ...row, dirty: 0 })));
       pushed += projectLinks.length;
-    } catch {
-      /* 等待迁移 */
-    }
-  }
-
-  const documentVersions = (await db.documentVersions.where('owner_id').equals(ownerId).toArray()).filter((row) => row.dirty === 1);
-  if (documentVersions.length) {
-    try {
-      await pushRows('document_versions', documentVersions, documentVersionPayload);
-      await db.documentVersions.bulkPut(documentVersions.map((row) => ({ ...row, dirty: 0 })));
-      pushed += documentVersions.length;
-    } catch {
-      /* 等待迁移 */
-    }
-  }
-
-  const boardVersions = (await db.boardVersions.where('owner_id').equals(ownerId).toArray()).filter((row) => row.dirty === 1);
-  if (boardVersions.length) {
-    try {
-      await pushRows('board_versions', boardVersions, boardVersionPayload);
-      await db.boardVersions.bulkPut(boardVersions.map((row) => ({ ...row, dirty: 0 })));
-      pushed += boardVersions.length;
     } catch {
       /* 等待迁移 */
     }

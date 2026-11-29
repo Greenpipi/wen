@@ -9,6 +9,7 @@ import {
   FileText,
   FolderClosed,
   Lightbulb,
+  ListChecks,
   Lock,
   MapPin,
   Minus,
@@ -47,6 +48,7 @@ const NAV_ITEMS = [
   { icon: Lightbulb, label: '灵感', key: 'inspirations' },
   { icon: PenTool, label: '画板', key: 'boards' },
   { icon: BookOpen, label: '番外', key: 'extras' },
+  { icon: ListChecks, label: '体检', key: 'checks' },
   { icon: Download, label: '导入导出', key: 'io' },
 ] as const;
 

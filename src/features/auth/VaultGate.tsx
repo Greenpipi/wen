@@ -27,7 +27,6 @@ export function VaultSetup() {
   const [passphrase, setPassphrase] = useState('');
   const [confirm, setConfirm] = useState('');
   const [ack, setAck] = useState(false);
-  const [remember, setRemember] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -40,7 +39,7 @@ export function VaultSetup() {
     setBusy(true);
     setError(null);
     try {
-      await setup(passphrase, remember);
+      await setup(passphrase);
     } catch (err) {
       setError(err instanceof Error ? err.message : '创建失败');
     } finally {
@@ -111,15 +110,9 @@ export function VaultSetup() {
           </span>
         </label>
 
-        <label className="flex cursor-pointer items-center gap-2.5 text-[12px] text-muted">
-          <input
-            type="checkbox"
-            className="accent-[#6c5ce7]"
-            checked={remember}
-            onChange={(e) => setRemember(e.target.checked)}
-          />
-          在此设备记住 30 天，期间刷新无需再次输入
-        </label>
+        <p className="text-[12px] leading-5 text-muted">
+          解锁后会在这台设备记住密钥，下次打开无需再次输入口令；换设备或主动锁定后需要重新输入。
+        </p>
 
         {error && <div className="rounded-md bg-[#fbeeeb] px-3 py-2 text-[12px] text-danger">{error}</div>}
 
@@ -138,16 +131,15 @@ export function VaultUnlock() {
   const [busy, setBusy] = useState(false);
   const [recovery, setRecovery] = useState(false);
   const [code, setCode] = useState('');
-  const [remember, setRemember] = useState(true);
 
   async function onSubmit(event: FormEvent) {
     event.preventDefault();
     setBusy(true);
     try {
       if (recovery) {
-        await unlockRecovery(code, remember);
+        await unlockRecovery(code);
       } else {
-        await unlock(passphrase, remember);
+        await unlock(passphrase);
       }
     } finally {
       setBusy(false);
@@ -192,16 +184,6 @@ export function VaultUnlock() {
             />
           </div>
         )}
-
-        <label className="flex cursor-pointer items-center gap-2.5 text-[12px] text-muted">
-          <input
-            type="checkbox"
-            className="accent-[#6c5ce7]"
-            checked={remember}
-            onChange={(e) => setRemember(e.target.checked)}
-          />
-          在此设备记住 30 天
-        </label>
 
         {error && <div className="rounded-md bg-[#fbeeeb] px-3 py-2 text-[12px] text-danger">{error}</div>}
 

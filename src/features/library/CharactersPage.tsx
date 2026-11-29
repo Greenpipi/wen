@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import clsx from 'clsx';
-import { Plus, Trash2, UserRound, X } from 'lucide-react';
+import { ChevronDown, Plus, Trash2, UserRound, X } from 'lucide-react';
 import { useWorkspace } from '@/features/workspace/WorkspaceContext';
 import { useAuth } from '@/features/auth/AuthContext';
 import {
@@ -11,9 +11,11 @@ import {
   listCharacters,
   listRelationships,
   updateCharacter,
+  updateRelationship,
   type CharacterProfile,
   type DecryptedCharacter,
   type DecryptedRelationship,
+  type RelationshipMetrics,
 } from '@/lib/db/library';
 import type { RelationshipCategory } from '@/lib/db';
 import { loadDocument } from '@/lib/db/repo';
@@ -65,6 +67,7 @@ export function CharactersPage() {
   const [relTarget, setRelTarget] = useState('');
   const [relLabel, setRelLabel] = useState('');
   const [relCategory, setRelCategory] = useState<RelationshipCategory>('other');
+  const [expandedRel, setExpandedRel] = useState<string | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [draft, setDraft] = useState<{ name: string; profile: CharacterProfile } | null>(null);
   const timer = useRef<number | null>(null);
@@ -184,6 +187,23 @@ export function CharactersPage() {
   async function removeRelationship(id: string) {
     await deleteRelationship(id);
     setRelationships((prev) => prev.filter((row) => row.id !== id));
+    markSyncing();
+  }
+
+  async function patchRel(rel: DecryptedRelationship, patchValue: { metrics?: RelationshipMetrics; notes?: string }) {
+    if (!key) return;
+    await updateRelationship(key, rel.id, patchValue);
+    setRelationships((prev) =>
+      prev.map((row) =>
+        row.id === rel.id
+          ? {
+              ...row,
+              metrics: { ...row.metrics, ...(patchValue.metrics ?? {}) },
+              notes: patchValue.notes !== undefined ? patchValue.notes : row.notes,
+            }
+          : row,
+      ),
+    );
     markSyncing();
   }
 
@@ -418,21 +438,65 @@ export function CharactersPage() {
                       const outgoing = rel.fromCharacterId === selectedId;
                       const other = nameOf(outgoing ? rel.toCharacterId : rel.fromCharacterId);
                       return (
-                        <div key={rel.id} className="flex items-center gap-2 rounded-md border border-line bg-[#fbfaf8] px-2.5 py-1.5 text-[12px]">
-                          <span className="text-faint">{outgoing ? '→' : '←'}</span>
-                          <span className="min-w-0 flex-1 truncate text-ink">
-                            <span className="font-medium">{rel.label}</span>
-                            <span className="text-muted"> · {other}</span>
-                          </span>
-                          <span className="shrink-0 text-[10px] text-faint">{CATEGORY_LABEL[rel.category]}</span>
-                          <button
-                            type="button"
-                            title="删除关系"
-                            className="rounded p-0.5 text-[#9a9188] hover:bg-black/5 hover:text-danger"
-                            onClick={() => void removeRelationship(rel.id)}
-                          >
-                            <Trash2 size={11} />
-                          </button>
+                        <div key={rel.id} className="rounded-md border border-line bg-[#fbfaf8]">
+                          <div className="flex items-center gap-2 px-2.5 py-1.5 text-[12px]">
+                            <span className="text-faint">{outgoing ? '→' : '←'}</span>
+                            <button
+                              type="button"
+                              className="min-w-0 flex-1 truncate text-left text-ink"
+                              onClick={() => setExpandedRel(expandedRel === rel.id ? null : rel.id)}
+                            >
+                              <span className="font-medium">{rel.label}</span>
+                              <span className="text-muted"> · {other}</span>
+                            </button>
+                            <span className="shrink-0 text-[10px] text-faint">{CATEGORY_LABEL[rel.category]}</span>
+                            <button
+                              type="button"
+                              title="编辑关系"
+                              className="rounded p-0.5 text-[#8a8378] hover:bg-black/5"
+                              onClick={() => setExpandedRel(expandedRel === rel.id ? null : rel.id)}
+                            >
+                              <ChevronDown size={11} />
+                            </button>
+                            <button
+                              type="button"
+                              title="删除关系"
+                              className="rounded p-0.5 text-[#9a9188] hover:bg-black/5 hover:text-danger"
+                              onClick={() => void removeRelationship(rel.id)}
+                            >
+                              <Trash2 size={11} />
+                            </button>
+                          </div>
+                          {expandedRel === rel.id && (
+                            <div className="space-y-1.5 border-t border-line px-2.5 py-2">
+                              <div className="flex items-center gap-2 text-[10px] text-faint">
+                                <label className="w-12 shrink-0">亲密度</label>
+                                <input
+                                  type="number"
+                                  min={0}
+                                  max={100}
+                                  className="input h-7 w-16 py-0 text-[11px]"
+                                  defaultValue={rel.metrics.intimacy ?? 0}
+                                  onBlur={(event) => void patchRel(rel, { metrics: { ...rel.metrics, intimacy: Number(event.target.value) } })}
+                                />
+                                <label className="ml-2 w-12 shrink-0">冲突度</label>
+                                <input
+                                  type="number"
+                                  min={0}
+                                  max={100}
+                                  className="input h-7 w-16 py-0 text-[11px]"
+                                  defaultValue={rel.metrics.conflict ?? 0}
+                                  onBlur={(event) => void patchRel(rel, { metrics: { ...rel.metrics, conflict: Number(event.target.value) } })}
+                                />
+                              </div>
+                              <input
+                                className="input h-7 w-full py-0 text-[11px]"
+                                placeholder="备注：阶段、秘密、转折…"
+                                defaultValue={rel.notes}
+                                onBlur={(event) => void patchRel(rel, { notes: event.target.value })}
+                              />
+                            </div>
+                          )}
                         </div>
                       );
                     })}

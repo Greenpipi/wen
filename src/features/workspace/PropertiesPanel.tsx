@@ -1,15 +1,8 @@
 import { useEffect, useState } from 'react';
 import { format } from 'date-fns';
-import { History, Lock, RotateCcw, Save, Trash2, Wrench, Anchor } from 'lucide-react';
+import { Lock, Wrench, Anchor } from 'lucide-react';
 import { useWorkspace } from '@/features/workspace/WorkspaceContext';
-import {
-  deleteVersion,
-  getVersionContent,
-  listAnnotationsForDocument,
-  listForeshadows,
-  listVersions,
-  type DecryptedVersion,
-} from '@/lib/db/library';
+import { listAnnotationsForDocument, listCharacters, listForeshadows, listLocations, type DecryptedCharacter, type DecryptedLocation } from '@/lib/db/library';
 import type { DocMeta } from '@/lib/db/repo';
 import { InspirationsPanel } from '@/features/workspace/InspirationsPanel';
 
@@ -40,54 +33,32 @@ function Field({ label, children }: { label: string; children: React.ReactNode }
 }
 
 export function PropertiesPanel() {
-  const { current, updateDraft, key, project, snapshotCurrent, restoreContent } = useWorkspace();
+  const { current, updateDraft, key, project } = useWorkspace();
   const [patchCount, setPatchCount] = useState(0);
   const [foreshadowCount, setForeshadowCount] = useState(0);
-  const [versions, setVersions] = useState<DecryptedVersion[]>([]);
+  const [characters, setCharacters] = useState<DecryptedCharacter[]>([]);
+  const [locations, setLocations] = useState<DecryptedLocation[]>([]);
 
   useEffect(() => {
     let active = true;
     if (!key || !current) return;
     (async () => {
-      const [annotations, foreshadows, versionList] = await Promise.all([
+      const [annotations, foreshadows, chars, locs] = await Promise.all([
         listAnnotationsForDocument(key, current.id),
         project ? listForeshadows(key, project.id) : Promise.resolve([]),
-        listVersions(key, current.id),
+        project ? listCharacters(key, project.id) : Promise.resolve([]),
+        project ? listLocations(key, project.id) : Promise.resolve([]),
       ]);
       if (!active) return;
       setPatchCount(annotations.filter((row) => row.kind === 'patch' && row.status === 'open').length);
       setForeshadowCount(foreshadows.filter((row) => row.status === 'planted').length);
-      setVersions(versionList);
+      setCharacters(chars);
+      setLocations(locs);
     })();
     return () => {
       active = false;
     };
   }, [key, current, project]);
-
-  async function reloadVersions() {
-    if (!key || !current) return;
-    setVersions(await listVersions(key, current.id));
-  }
-
-  async function saveVersion() {
-    const created = await snapshotCurrent('手动快照');
-    await reloadVersions();
-    if (!created) window.alert('与上一版本相比没有变化，无需保存。');
-  }
-
-  async function restoreVersion(id: string) {
-    if (!key) return;
-    if (!window.confirm('用这个版本覆盖当前正文？当前内容会先被保存为一个新版本。')) return;
-    await snapshotCurrent('恢复前');
-    const restored = await getVersionContent(key, id);
-    if (!restored) return;
-    restoreContent(restored.content);
-  }
-
-  async function removeVersion(id: string) {
-    await deleteVersion(id);
-    await reloadVersions();
-  }
 
   if (!current) {
     return (
@@ -131,39 +102,12 @@ export function PropertiesPanel() {
           </div>
         </Field>
 
-        <Field label="视角 POV">
-          <input
-            className="input h-8 py-0 text-[12px]"
-            placeholder="例如：第三人称限知 · 林昭"
-            value={meta.pov ?? ''}
-            onChange={(event) => patch({ pov: event.target.value })}
-          />
-        </Field>
-
         <Field label="故事内时间">
           <input
             className="input h-8 py-0 text-[12px]"
             placeholder="例如：第三年冬"
             value={meta.storyTime ?? ''}
             onChange={(event) => patch({ storyTime: event.target.value })}
-          />
-        </Field>
-
-        <Field label="地点">
-          <input
-            className="input h-8 py-0 text-[12px]"
-            placeholder="场景发生在哪里"
-            value={meta.location ?? ''}
-            onChange={(event) => patch({ location: event.target.value })}
-          />
-        </Field>
-
-        <Field label="出场人物">
-          <input
-            className="input h-8 py-0 text-[12px]"
-            placeholder="用顿号分隔"
-            value={meta.characters ?? ''}
-            onChange={(event) => patch({ characters: event.target.value })}
           />
         </Field>
 
@@ -193,6 +137,93 @@ export function PropertiesPanel() {
         </Field>
 
         <div className="mt-5 border-t border-line pt-4">
+          <div className="field-label">场景卡</div>
+          <Field label="视角角色">
+            <select
+              className="input h-8 py-0 text-[12px]"
+              value={meta.povCharacterId ?? ''}
+              onChange={(event) => patch({ povCharacterId: event.target.value })}
+            >
+              <option value="">未指定</option>
+              {characters.map((item) => (
+                <option key={item.id} value={item.id}>
+                  {item.name}
+                </option>
+              ))}
+            </select>
+          </Field>
+          <Field label="地点">
+            <select
+              className="input h-8 py-0 text-[12px]"
+              value={meta.locationId ?? ''}
+              onChange={(event) => patch({ locationId: event.target.value })}
+            >
+              <option value="">未指定</option>
+              {locations.map((item) => (
+                <option key={item.id} value={item.id}>
+                  {item.name}
+                </option>
+              ))}
+            </select>
+          </Field>
+          <Field label="出场人物">
+            {characters.length ? (
+              <div className="flex flex-wrap gap-1">
+                {characters.map((item) => {
+                  const on = (meta.characterIds ?? []).includes(item.id);
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() =>
+                        patch({
+                          characterIds: on
+                            ? (meta.characterIds ?? []).filter((id) => id !== item.id)
+                            : [...(meta.characterIds ?? []), item.id],
+                        })
+                      }
+                      className={
+                        on
+                          ? 'rounded-full border border-transparent bg-ink px-2 py-0.5 text-[10px] text-white'
+                          : 'rounded-full border border-line px-2 py-0.5 text-[10px] text-muted'
+                      }
+                    >
+                      {item.name}
+                    </button>
+                  );
+                })}
+              </div>
+            ) : (
+              <p className="text-[10px] text-faint">先在「人物」里建立角色。</p>
+            )}
+          </Field>
+          <Field label="目标">
+            <input
+              className="input h-8 py-0 text-[12px]"
+              placeholder="这一场要达成什么"
+              value={meta.sceneGoal ?? ''}
+              onChange={(event) => patch({ sceneGoal: event.target.value })}
+            />
+          </Field>
+          <Field label="冲突">
+            <input
+              className="input h-8 py-0 text-[12px]"
+              placeholder="谁/什么在阻碍"
+              value={meta.sceneConflict ?? ''}
+              onChange={(event) => patch({ sceneConflict: event.target.value })}
+            />
+          </Field>
+          <Field label="结果">
+            <input
+              className="input h-8 py-0 text-[12px]"
+              placeholder="局面变成了什么样"
+              value={meta.sceneOutcome ?? ''}
+              onChange={(event) => patch({ sceneOutcome: event.target.value })}
+            />
+          </Field>
+        </div>
+
+        <div className="mt-5 border-t border-line pt-4">
           <div className="field-label">注释层</div>
           <div className="space-y-1.5">
             <div className="flex items-center gap-2 rounded-md border border-line bg-white px-2.5 py-2 text-[12px] text-muted">
@@ -207,53 +238,6 @@ export function PropertiesPanel() {
             </div>
           </div>
           <p className="mt-2 text-[10px] leading-4 text-faint">注释不进入正文与导出，只作为写作时的提醒。</p>
-        </div>
-
-        <div className="mt-5 border-t border-line pt-4">
-          <div className="mb-2 flex items-center justify-between">
-            <span className="inline-flex items-center gap-1 text-[11px] font-medium text-ink">
-              <History size={12} className="text-[#8a8378]" /> 版本
-            </span>
-            <button
-              type="button"
-              className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] text-muted hover:bg-black/5"
-              onClick={() => void saveVersion()}
-            >
-              <Save size={11} /> 保存版本
-            </button>
-          </div>
-          {versions.length ? (
-            <div className="space-y-1">
-              {versions.slice(0, 8).map((item) => (
-                <div key={item.id} className="group flex items-center gap-1.5 rounded-md border border-line bg-white px-2 py-1.5">
-                  <span className="min-w-0 flex-1">
-                    <span className="block truncate text-[11px] text-ink">{format(new Date(item.createdAt), 'MM-dd HH:mm')}</span>
-                    <span className="text-[10px] text-faint">
-                      {item.label} · {item.wordCount.toLocaleString('zh-CN')} 字
-                    </span>
-                  </span>
-                  <button
-                    type="button"
-                    title="恢复此版本"
-                    className="rounded p-1 text-[#8a8378] hover:bg-black/5"
-                    onClick={() => void restoreVersion(item.id)}
-                  >
-                    <RotateCcw size={11} />
-                  </button>
-                  <button
-                    type="button"
-                    title="删除版本"
-                    className="rounded p-1 text-[#9a9188] opacity-0 transition-opacity hover:bg-black/5 hover:text-danger group-hover:opacity-100"
-                    onClick={() => void removeVersion(item.id)}
-                  >
-                    <Trash2 size={11} />
-                  </button>
-                </div>
-              ))}
-            </div>
-          ) : (
-            <p className="text-[10px] leading-4 text-faint">还没有版本快照。需要时点上方「保存版本」手动留存。</p>
-          )}
         </div>
 
         <InspirationsPanel />

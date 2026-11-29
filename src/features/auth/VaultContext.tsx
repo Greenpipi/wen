@@ -31,9 +31,9 @@ interface VaultContextValue {
   ownerId: string;
   recoveryCode: string | null;
   error: string | null;
-  setup: (passphrase: string, remember?: boolean) => Promise<string>;
-  unlock: (passphrase: string, remember?: boolean) => Promise<void>;
-  unlockRecovery: (code: string, remember?: boolean) => Promise<void>;
+  setup: (passphrase: string) => Promise<string>;
+  unlock: (passphrase: string) => Promise<void>;
+  unlockRecovery: (code: string) => Promise<void>;
   lock: () => void;
   acknowledgeRecovery: () => void;
   getProjectKey: (projectId: string) => Promise<CryptoKey>;
@@ -42,7 +42,6 @@ interface VaultContextValue {
 
 const VaultContext = createContext<VaultContextValue | null>(null);
 
-const LOCK_MS = 15 * 60 * 1000;
 const REMEMBER_MS = 30 * 24 * 60 * 60 * 1000;
 
 function rememberKey(ownerId: string): string {
@@ -58,6 +57,11 @@ function readRemembered(ownerId: string): Uint8Array | null {
       localStorage.removeItem(rememberKey(ownerId));
       return null;
     }
+    // 滑动续期：只要还在用，就不需要重新输入口令
+    localStorage.setItem(
+      rememberKey(ownerId),
+      JSON.stringify({ mk: data.mk, exp: Date.now() + REMEMBER_MS }),
+    );
     return b64decode(data.mk);
   } catch {
     return null;
@@ -111,7 +115,6 @@ export function VaultProvider({ children }: { children: ReactNode }) {
   const [mk, setMk] = useState<Uint8Array | null>(null);
   const [recoveryCode, setRecoveryCode] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const lockTimer = useRef<number | null>(null);
   const prevOwner = useRef(ownerId);
 
   // 切换账号或退出登录时，清除上一个账号在本机的记忆密钥
@@ -156,37 +159,13 @@ export function VaultProvider({ children }: { children: ReactNode }) {
     };
   }, [ownerId, session]);
 
-  const resetLockTimer = useCallback(() => {
-    if (lockTimer.current) window.clearTimeout(lockTimer.current);
-    lockTimer.current = window.setTimeout(() => {
-      clearKeyCache();
-      setMk(null);
-      setStatus('locked');
-    }, LOCK_MS);
-  }, []);
-
-  useEffect(() => {
-    if (status !== 'unlocked') return;
-    // 已记住设备时不做无操作自动锁定；主动锁定仍会清除本机密钥
-    if (readRemembered(ownerId)) return;
-    resetLockTimer();
-    const onActivity = () => resetLockTimer();
-    window.addEventListener('pointerdown', onActivity);
-    window.addEventListener('keydown', onActivity);
-    return () => {
-      window.removeEventListener('pointerdown', onActivity);
-      window.removeEventListener('keydown', onActivity);
-      if (lockTimer.current) window.clearTimeout(lockTimer.current);
-    };
-  }, [status, ownerId, resetLockTimer]);
-
   const setup = useCallback(
-    async (passphrase: string, remember = true) => {
+    async (passphrase: string) => {
       setError(null);
       const created = await createVault(passphrase, ownerId);
       await saveKeyMaterial(created.keyMaterial);
       if (session) await pushRemoteKeyMaterial(created.keyMaterial);
-      if (remember) writeRemembered(ownerId, created.mk);
+      writeRemembered(ownerId, created.mk);
       setKeyMaterial(created.keyMaterial);
       setMk(created.mk);
       setRecoveryCode(created.recoveryCode);
@@ -197,13 +176,12 @@ export function VaultProvider({ children }: { children: ReactNode }) {
   );
 
   const unlock = useCallback(
-    async (passphrase: string, remember = true) => {
+    async (passphrase: string) => {
       if (!keyMaterial) return;
       setError(null);
       try {
         const nextMk = await unlockVault(keyMaterial, passphrase);
-        if (remember) writeRemembered(ownerId, nextMk);
-        else clearRemembered(ownerId);
+        writeRemembered(ownerId, nextMk);
         setMk(nextMk);
         setStatus('unlocked');
       } catch {
@@ -214,13 +192,12 @@ export function VaultProvider({ children }: { children: ReactNode }) {
   );
 
   const unlockRecovery = useCallback(
-    async (code: string, remember = true) => {
+    async (code: string) => {
       if (!keyMaterial) return;
       setError(null);
       try {
         const nextMk = await unlockWithRecovery(keyMaterial, code);
-        if (remember) writeRemembered(ownerId, nextMk);
-        else clearRemembered(ownerId);
+        writeRemembered(ownerId, nextMk);
         setMk(nextMk);
         setStatus('unlocked');
       } catch {
