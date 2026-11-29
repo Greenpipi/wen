@@ -277,6 +277,33 @@ button {
   }
 }
 
+/* ---------- 移动端 ---------- */
+@media (max-width: 767px) {
+  html,
+  body {
+    overflow-x: hidden;
+    -webkit-text-size-adjust: 100%;
+    touch-action: manipulation;
+  }
+
+  /*
+   * iOS Safari 在聚焦字号小于 16px 的表单控件时会自动放大页面。
+   * 统一把可输入控件设为 16px，避免一输入就整页放大、还要手动缩回。
+   */
+  input,
+  textarea,
+  select {
+    font-size: 16px !important;
+    max-width: 100%;
+  }
+
+  /* 正文也要保证不小于 16px，同时不覆盖用户选择的大字号 */
+  [contenteditable='true'] {
+    font-size: max(var(--editor-font-size, 18px), 16px) !important;
+    max-width: 100%;
+  }
+}
+
 /* ---------- Binder ---------- */
 .binder-row {
   @apply flex w-full items-center gap-1.5 rounded-md px-2 py-[5px] text-left text-[13px] text-ink transition-colors;
