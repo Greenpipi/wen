@@ -5,6 +5,9 @@ import path from 'node:path';
 
 export default defineConfig({
   base: process.env.VITE_BASE_PATH || '/',
+  define: {
+    'process.env.IS_PREACT': JSON.stringify('false'),
+  },
   resolve: {
     alias: { '@': path.resolve(__dirname, 'src') },
   },

@@ -37,12 +37,76 @@ export interface LocalDocument {
   dirty: 0 | 1;
 }
 
-export interface BoardRow {
+export interface LocalCharacter {
+  id: string;
+  project_id: string;
+  owner_id: string;
+  name_ct: string;
+  profile_ct: string | null;
+  sort_order: number;
+  created_at: string;
+  updated_at: string;
+  deleted_at: string | null;
+  dirty: 0 | 1;
+}
+
+export interface LocalLocation {
+  id: string;
+  project_id: string;
+  owner_id: string;
+  name_ct: string;
+  profile_ct: string | null;
+  sort_order: number;
+  created_at: string;
+  updated_at: string;
+  deleted_at: string | null;
+  dirty: 0 | 1;
+}
+
+export type AnnotationKind = 'note' | 'patch' | 'question' | 'foreshadow_setup' | 'foreshadow_payoff';
+
+export interface LocalAnnotation {
+  id: string;
+  project_id: string;
+  owner_id: string;
+  document_id: string;
+  kind: AnnotationKind;
+  anchor_start: number | null;
+  anchor_end: number | null;
+  quote_ct: string | null;
+  body_ct: string | null;
+  status: 'open' | 'resolved' | 'wontfix';
+  priority: 'low' | 'medium' | 'high';
+  created_at: string;
+  updated_at: string;
+  deleted_at: string | null;
+  dirty: 0 | 1;
+}
+
+export interface LocalForeshadow {
   id: string;
   project_id: string;
   owner_id: string;
   title_ct: string;
-  kind: string;
+  description_ct: string | null;
+  status: 'planted' | 'paid_off' | 'abandoned';
+  importance: 'low' | 'medium' | 'high';
+  planned_payoff_document_id: string | null;
+  notes_ct: string | null;
+  created_at: string;
+  updated_at: string;
+  deleted_at: string | null;
+  dirty: 0 | 1;
+}
+
+export type BoardKind = 'freeform' | 'character_map' | 'timeline';
+
+export interface LocalBoard {
+  id: string;
+  project_id: string;
+  owner_id: string;
+  title_ct: string;
+  kind: BoardKind;
   scene_ct: string;
   version: number;
   sort_order: number;
@@ -52,10 +116,57 @@ export interface BoardRow {
   dirty: 0 | 1;
 }
 
+export interface LocalInspiration {
+  id: string;
+  user_id: string;
+  title_ct: string;
+  body_ct: string | null;
+  status: 'active' | 'completed' | 'archived';
+  captured_at: string;
+  completed_at: string | null;
+  meta_ct: string | null;
+  created_at: string;
+  updated_at: string;
+  dirty: 0 | 1;
+}
+
+export interface LocalWritingPlan {
+  id: string;
+  project_id: string;
+  owner_id: string;
+  title_ct: string;
+  daily_target: number | null;
+  total_target: number | null;
+  status: 'active' | 'paused' | 'done' | 'archived';
+  created_at: string;
+  updated_at: string;
+  dirty: 0 | 1;
+}
+
+export interface LocalWritingLog {
+  id: string;
+  project_id: string;
+  owner_id: string;
+  log_date: string;
+  words_added: number;
+  words_total: number;
+  created_at: string;
+  updated_at: string;
+  dirty: 0 | 1;
+}
+
 class WenDatabase extends Dexie {
   keyMaterial!: EntityTable<KeyMaterial, 'id'>;
   projects!: EntityTable<LocalProject, 'id'>;
   documents!: EntityTable<LocalDocument, 'id'>;
+  characters!: EntityTable<LocalCharacter, 'id'>;
+  locations!: EntityTable<LocalLocation, 'id'>;
+  annotations!: EntityTable<LocalAnnotation, 'id'>;
+  foreshadows!: EntityTable<LocalForeshadow, 'id'>;
+  boards!: EntityTable<LocalBoard, 'id'>;
+  inspirations!: EntityTable<LocalInspiration, 'id'>;
+  writingPlans!: EntityTable<LocalWritingPlan, 'id'>;
+  writingLogs!: EntityTable<LocalWritingLog, 'id'>;
 
   constructor() {
     super('wen');
@@ -63,6 +174,19 @@ class WenDatabase extends Dexie {
       keyMaterial: '&id',
       projects: 'id, owner_id, updated_at, deleted_at',
       documents: 'id, project_id, parent_id, sort_order, updated_at, deleted_at',
+    });
+    this.version(2).stores({
+      keyMaterial: '&id',
+      projects: 'id, owner_id, updated_at, deleted_at',
+      documents: 'id, project_id, parent_id, sort_order, updated_at, deleted_at',
+      characters: 'id, project_id, owner_id, sort_order, updated_at, deleted_at',
+      locations: 'id, project_id, owner_id, sort_order, updated_at, deleted_at',
+      annotations: 'id, project_id, document_id, owner_id, kind, status, updated_at, deleted_at',
+      foreshadows: 'id, project_id, owner_id, status, updated_at, deleted_at',
+      boards: 'id, project_id, owner_id, updated_at, deleted_at',
+      inspirations: 'id, user_id, status, captured_at, updated_at',
+      writingPlans: 'id, project_id, owner_id, status',
+      writingLogs: 'id, project_id, owner_id, log_date',
     });
   }
 }

@@ -1,0 +1,28 @@
+import { TodayPage } from '@/features/library/TodayPage';
+import { CharactersPage } from '@/features/library/CharactersPage';
+import { LocationsPage } from '@/features/library/LocationsPage';
+import { ForeshadowsPage } from '@/features/library/ForeshadowsPage';
+import { PatchesPage } from '@/features/library/PatchesPage';
+import { InspirationsPage } from '@/features/library/InspirationsPage';
+import { BoardsPage } from '@/features/library/BoardsPage';
+
+export function ModulePage({ section }: { section: string }) {
+  switch (section) {
+    case 'today':
+      return <TodayPage />;
+    case 'characters':
+      return <CharactersPage />;
+    case 'locations':
+      return <LocationsPage />;
+    case 'foreshadows':
+      return <ForeshadowsPage />;
+    case 'patches':
+      return <PatchesPage />;
+    case 'inspirations':
+      return <InspirationsPage />;
+    case 'boards':
+      return <BoardsPage />;
+    default:
+      return <TodayPage />;
+  }
+}

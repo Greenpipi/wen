@@ -36,6 +36,7 @@ export default function App() {
               <Route path="/" element={<HomePage />} />
               <Route path="/p/:projectId" element={<WorkspacePage />} />
               <Route path="/p/:projectId/d/:docId" element={<WorkspacePage />} />
+              <Route path="/p/:projectId/x/:section" element={<WorkspacePage />} />
               <Route path="*" element={<Navigate to="/" replace />} />
             </Route>
           </Routes>

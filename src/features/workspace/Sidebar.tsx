@@ -22,7 +22,7 @@ import {
   Wrench,
   X,
 } from 'lucide-react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useParams } from 'react-router-dom';
 import { useWorkspace } from '@/features/workspace/WorkspaceContext';
 import { useAuth } from '@/features/auth/AuthContext';
 import { useVault } from '@/features/auth/VaultContext';
@@ -36,13 +36,13 @@ interface SidebarProps {
 }
 
 const NAV_ITEMS = [
-  { icon: Sun, label: '今日' },
-  { icon: Users, label: '人物' },
-  { icon: MapPin, label: '地点' },
-  { icon: Anchor, label: '伏笔' },
-  { icon: Wrench, label: '补丁' },
-  { icon: Lightbulb, label: '灵感' },
-  { icon: PenTool, label: '画板' },
+  { icon: Sun, label: '今日', key: 'today' },
+  { icon: Users, label: '人物', key: 'characters' },
+  { icon: MapPin, label: '地点', key: 'locations' },
+  { icon: Anchor, label: '伏笔', key: 'foreshadows' },
+  { icon: Wrench, label: '补丁', key: 'patches' },
+  { icon: Lightbulb, label: '灵感', key: 'inspirations' },
+  { icon: PenTool, label: '画板', key: 'boards' },
 ] as const;
 
 function typeIcon(type: DecryptedDocument['type']) {
@@ -56,6 +56,7 @@ export function Sidebar({ mobileOpen, onClose }: SidebarProps) {
   const { ownerId, session, signOut, leaveLocalMode, localMode } = useAuth();
   const { mk, lock } = useVault();
   const navigate = useNavigate();
+  const { section } = useParams<{ section?: string }>();
 
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -100,7 +101,7 @@ export function Sidebar({ mobileOpen, onClose }: SidebarProps) {
   }, [docs]);
 
   function showHint(label: string) {
-    setHint(`${label}将在 P1 阶段开放`);
+    setHint(`${label}将在后续版本开放`);
     if (hintTimer.current) window.clearTimeout(hintTimer.current);
     hintTimer.current = window.setTimeout(() => setHint(null), 2200);
   }
@@ -343,17 +344,19 @@ export function Sidebar({ mobileOpen, onClose }: SidebarProps) {
 
         <div className="mt-2 px-2">
           <div className="px-2 pb-1 text-[10px] font-medium uppercase tracking-wider text-faint">资料与创作</div>
-          {NAV_ITEMS.map(({ icon: Icon, label }) => (
+          {NAV_ITEMS.map(({ icon: Icon, label, key }) => (
             <button
-              key={label}
+              key={key}
               type="button"
               className="binder-row text-muted"
-              onClick={() => showHint(label)}
+              data-active={section === key}
+              onClick={() => {
+                if (project) navigate(`/p/${project.id}/x/${key}`);
+              }}
             >
               <span className="w-4" />
               <Icon size={14} className="shrink-0 text-[#8a8378]" />
               <span className="flex-1">{label}</span>
-              <span className="rounded bg-[#edeae4] px-1 py-0.5 text-[9px] text-faint">P1</span>
             </button>
           ))}
           <button type="button" className="binder-row text-muted" onClick={() => showHint('设置')}>

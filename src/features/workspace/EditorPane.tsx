@@ -1,8 +1,9 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { EditorContent, useEditor } from '@tiptap/react';
 import StarterKit from '@tiptap/starter-kit';
 import Placeholder from '@tiptap/extension-placeholder';
 import {
+  Anchor,
   Bold,
   Heading2,
   Italic,
@@ -11,9 +12,12 @@ import {
   Redo2,
   Strikethrough,
   Undo2,
+  Wrench,
 } from 'lucide-react';
 import clsx from 'clsx';
 import { useWorkspace } from '@/features/workspace/WorkspaceContext';
+import { useAuth } from '@/features/auth/AuthContext';
+import { createAnnotation, createForeshadow } from '@/lib/db/library';
 import { SaveBadge } from '@/features/workspace/PageHeader';
 
 function ToolButton({
@@ -48,9 +52,43 @@ function ToolButton({
 }
 
 export function EditorPane() {
-  const { current, updateDraft, docs, selectDoc, addDoc } = useWorkspace();
+  const { current, updateDraft, docs, selectDoc, addDoc, key, project, markSyncing } = useWorkspace();
+  const { ownerId } = useAuth();
+  const [toast, setToast] = useState<string | null>(null);
+  const toastTimer = useRef<number | null>(null);
   const draftRef = useRef(updateDraft);
   draftRef.current = updateDraft;
+
+  function flash(message: string) {
+    setToast(message);
+    if (toastTimer.current) window.clearTimeout(toastTimer.current);
+    toastTimer.current = window.setTimeout(() => setToast(null), 2200);
+  }
+
+  async function captureSelection(kind: 'patch' | 'foreshadow') {
+    if (!editor || !current || !key || !project) return;
+    const { from, to } = editor.state.selection;
+    const text = from === to ? '' : editor.state.doc.textBetween(from, to, ' ').trim();
+    if (!text) {
+      flash('先在正文里选中一段文字');
+      return;
+    }
+    const title = text.length > 24 ? `${text.slice(0, 24)}…` : text;
+    await createAnnotation(key, {
+      projectId: project.id,
+      ownerId,
+      documentId: current.id,
+      kind: kind === 'patch' ? 'patch' : 'foreshadow_setup',
+      quote: text,
+      body: { title: kind === 'patch' ? '待修' : '伏笔', note: '' },
+      priority: 'medium',
+    });
+    if (kind === 'foreshadow') {
+      await createForeshadow(key, { projectId: project.id, ownerId, title });
+    }
+    markSyncing();
+    flash(kind === 'patch' ? '已记一条补丁，可在「补丁」里处理' : '已设为伏笔，可在「伏笔」里跟踪');
+  }
 
   const editor = useEditor({
     extensions: [
@@ -123,6 +161,13 @@ export function EditorPane() {
           <Quote size={15} />
         </ToolButton>
         <span className="mx-1.5 h-4 w-px bg-line" />
+        <ToolButton title="选中文字设为伏笔" onClick={() => void captureSelection('foreshadow')}>
+          <Anchor size={15} />
+        </ToolButton>
+        <ToolButton title="选中文字记一条补丁" onClick={() => void captureSelection('patch')}>
+          <Wrench size={15} />
+        </ToolButton>
+        <span className="mx-1.5 h-4 w-px bg-line" />
         <ToolButton title="撤销" disabled={!editor?.can().undo()} onClick={() => editor?.chain().focus().undo().run()}>
           <Undo2 size={15} />
         </ToolButton>
@@ -141,6 +186,12 @@ export function EditorPane() {
         <span>{current.wordCount.toLocaleString('zh-CN')} 字</span>
         <SaveBadge />
       </div>
+
+      {toast && (
+        <div className="wen-fade fixed bottom-6 left-1/2 z-50 -translate-x-1/2 rounded-full bg-ink px-4 py-1.5 text-[12px] text-white shadow-lg">
+          {toast}
+        </div>
+      )}
     </div>
   );
 }

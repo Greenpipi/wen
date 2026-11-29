@@ -1,6 +1,8 @@
+import { useEffect, useState } from 'react';
 import { format } from 'date-fns';
 import { Lock, Wrench, Anchor } from 'lucide-react';
 import { useWorkspace } from '@/features/workspace/WorkspaceContext';
+import { listAnnotationsForDocument, listForeshadows } from '@/lib/db/library';
 import type { DocMeta } from '@/lib/db/repo';
 
 const STATUS_OPTIONS: { value: string; label: string }[] = [
@@ -30,7 +32,27 @@ function Field({ label, children }: { label: string; children: React.ReactNode }
 }
 
 export function PropertiesPanel() {
-  const { current, updateDraft } = useWorkspace();
+  const { current, updateDraft, key, project } = useWorkspace();
+  const [patchCount, setPatchCount] = useState(0);
+  const [foreshadowCount, setForeshadowCount] = useState(0);
+
+  useEffect(() => {
+    let active = true;
+    if (!key || !current) return;
+    (async () => {
+      const [annotations, foreshadows] = await Promise.all([
+        listAnnotationsForDocument(key, current.id),
+        project ? listForeshadows(key, project.id) : Promise.resolve([]),
+      ]);
+      if (!active) return;
+      setPatchCount(annotations.filter((row) => row.kind === 'patch' && row.status === 'open').length);
+      setForeshadowCount(foreshadows.filter((row) => row.status === 'planted').length);
+    })();
+    return () => {
+      active = false;
+    };
+  }, [key, current, project]);
+
   if (!current) {
     return (
       <aside className="hidden w-[280px] shrink-0 border-l border-line bg-[#fbfaf8] lg:block">
@@ -140,14 +162,12 @@ export function PropertiesPanel() {
             <div className="flex items-center gap-2 rounded-md border border-line bg-white px-2.5 py-2 text-[12px] text-muted">
               <Anchor size={13} className="text-[#8a8378]" />
               <span className="flex-1">伏笔</span>
-              <span className="text-[11px] text-faint">0</span>
-              <span className="rounded bg-[#edeae4] px-1 py-0.5 text-[9px] text-faint">P1</span>
+              <span className="text-[11px] text-faint">{foreshadowCount}</span>
             </div>
             <div className="flex items-center gap-2 rounded-md border border-line bg-white px-2.5 py-2 text-[12px] text-muted">
               <Wrench size={13} className="text-[#8a8378]" />
               <span className="flex-1">补丁</span>
-              <span className="text-[11px] text-faint">0</span>
-              <span className="rounded bg-[#edeae4] px-1 py-0.5 text-[9px] text-faint">P1</span>
+              <span className="text-[11px] text-faint">{patchCount}</span>
             </div>
           </div>
           <p className="mt-2 text-[10px] leading-4 text-faint">注释不进入正文与导出，只作为写作时的提醒。</p>

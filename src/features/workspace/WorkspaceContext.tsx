@@ -22,8 +22,10 @@ import {
   type DecryptedProject,
   type DocMeta,
 } from '@/lib/db/repo';
+import { recordWritingLog } from '@/lib/db/library';
+import { ideasKey } from '@/lib/crypto';
 import { countWords } from '@/lib/text/wordCount';
-import { pullProjectDocuments, pullProjects, schedulePush } from '@/lib/sync';
+import { pullProjectDocuments, pullProjectLibrary, pullProjects, schedulePush } from '@/lib/sync';
 import { useAuth } from '@/features/auth/AuthContext';
 import { useVault } from '@/features/auth/VaultContext';
 
@@ -38,12 +40,15 @@ interface WorkspaceValue {
   saveState: SaveState;
   lastSavedAt: string | null;
   totalWords: number;
+  key: CryptoKey | null;
+  ideasCryptoKey: CryptoKey | null;
   updateDraft: (patch: { content?: string; meta?: DocMeta }) => void;
   renameDoc: (id: string, title: string) => Promise<void>;
   addDoc: (parentId: string | null, type: DocType) => Promise<void>;
   removeDoc: (id: string) => Promise<void>;
   switchProject: (id: string) => void;
   selectDoc: (id: string) => void;
+  markSyncing: () => void;
 }
 
 const WorkspaceContext = createContext<WorkspaceValue | null>(null);
@@ -59,10 +64,12 @@ const DEFAULT_TITLE: Record<DocType, string> = {
 export function WorkspaceProvider({
   projectId,
   docId,
+  enableAutoSelect = true,
   children,
 }: {
   projectId: string;
   docId?: string;
+  enableAutoSelect?: boolean;
   children: ReactNode;
 }) {
   const { ownerId, session } = useAuth();
@@ -77,22 +84,30 @@ export function WorkspaceProvider({
   const [loading, setLoading] = useState(true);
   const [saveState, setSaveState] = useState<SaveState>('local');
   const [lastSavedAt, setLastSavedAt] = useState<string | null>(null);
+  const [key, setKey] = useState<CryptoKey | null>(null);
+  const [ideaKey, setIdeaKey] = useState<CryptoKey | null>(null);
 
   const keyRef = useRef<CryptoKey | null>(null);
   const draftRef = useRef<{ content: string; meta: DocMeta } | null>(null);
   const docIdRef = useRef<string | null>(null);
   const timerRef = useRef<number | null>(null);
+  const savedWordsRef = useRef(0);
   const navigateRef = useRef(navigate);
   navigateRef.current = navigate;
 
   const flush = useCallback(async () => {
-    const key = keyRef.current;
+    const projKey = keyRef.current;
     const id = docIdRef.current;
     const draft = draftRef.current;
-    if (!key || !id || !draft) return;
+    if (!projKey || !id || !draft) return;
     setSaveState('saving');
     try {
-      const result = await saveDocumentContent(key, { id, content: draft.content, meta: draft.meta });
+      const result = await saveDocumentContent(projKey, { id, content: draft.content, meta: draft.meta });
+      const delta = result.wordCount - savedWordsRef.current;
+      savedWordsRef.current = result.wordCount;
+      if (delta !== 0 && ownerId !== 'local') {
+        await recordWritingLog(projectId, ownerId, delta, 0);
+      }
       setCurrent((prev) =>
         prev && prev.id === id
           ? { ...prev, content: draft.content, meta: draft.meta, wordCount: result.wordCount, updatedAt: result.updatedAt }
@@ -109,7 +124,7 @@ export function WorkspaceProvider({
     } catch {
       setSaveState('error');
     }
-  }, [ownerId, hasCloud]);
+  }, [ownerId, hasCloud, projectId]);
 
   const scheduleSave = useCallback(() => {
     if (timerRef.current) window.clearTimeout(timerRef.current);
@@ -153,19 +168,26 @@ export function WorkspaceProvider({
     setLoading(true);
     (async () => {
       try {
-        const key = await getProjectKey(projectId);
+        const projKey = await getProjectKey(projectId);
         if (!active) return;
-        keyRef.current = key;
+        keyRef.current = projKey;
+        setKey(projKey);
+        if (mk) {
+          ideasKey(mk).then((next) => {
+            if (active) setIdeaKey(next);
+          });
+        }
 
         if (hasCloud) {
           setSaveState('syncing');
           await pullProjects(ownerId);
           await pullProjectDocuments(ownerId, projectId);
+          await pullProjectLibrary(ownerId, projectId);
         }
 
         const [allProjects, projectDocs] = await Promise.all([
           listProjects(mk!, ownerId),
-          listDocuments(key, projectId),
+          listDocuments(projKey, projectId),
         ]);
         if (!active) return;
         setProjects(allProjects);
@@ -194,14 +216,15 @@ export function WorkspaceProvider({
       draftRef.current = null;
       return;
     }
-    const key = keyRef.current;
-    if (!key) return;
+    const projKey = keyRef.current;
+    if (!projKey) return;
     (async () => {
-      const loaded = await loadDocument(key, docId);
+      const loaded = await loadDocument(projKey, docId);
       if (!active || !loaded) return;
       setCurrent(loaded);
       docIdRef.current = loaded.id;
       draftRef.current = { content: loaded.content, meta: loaded.meta };
+      savedWordsRef.current = loaded.wordCount;
       setLastSavedAt(loaded.updatedAt);
     })();
     return () => {
@@ -211,10 +234,10 @@ export function WorkspaceProvider({
 
   // 没有指定文档时自动选中第一个场景
   useEffect(() => {
-    if (loading || docId || !docs.length) return;
+    if (!enableAutoSelect || loading || docId || !docs.length) return;
     const first = docs.find((doc) => doc.type === 'scene') ?? docs[0];
     navigateRef.current(`/p/${projectId}/d/${first.id}`, { replace: true });
-  }, [loading, docId, docs, projectId]);
+  }, [enableAutoSelect, loading, docId, docs, projectId]);
 
   // 离开前落盘
   useEffect(() => {
@@ -270,6 +293,11 @@ export function WorkspaceProvider({
 
   const switchProject = useCallback((id: string) => navigateRef.current(`/p/${id}`), []);
   const selectDoc = useCallback((id: string) => navigateRef.current(`/p/${projectId}/d/${id}`), [projectId]);
+  const markSyncing = useCallback(() => {
+    if (!hasCloud) return;
+    setSaveState('syncing');
+    schedulePush(ownerId, () => setSaveState('synced'));
+  }, [hasCloud, ownerId]);
 
   const totalWords = useMemo(() => docs.reduce((sum, doc) => sum + doc.wordCount, 0), [docs]);
 
@@ -283,12 +311,15 @@ export function WorkspaceProvider({
       saveState,
       lastSavedAt,
       totalWords,
+      key,
+      ideasCryptoKey: ideaKey,
       updateDraft,
       renameDoc,
       addDoc,
       removeDoc,
       switchProject,
       selectDoc,
+      markSyncing,
     }),
     [
       project,
@@ -299,12 +330,15 @@ export function WorkspaceProvider({
       saveState,
       lastSavedAt,
       totalWords,
+      key,
+      ideaKey,
       updateDraft,
       renameDoc,
       addDoc,
       removeDoc,
       switchProject,
       selectDoc,
+      markSyncing,
     ],
   );
 

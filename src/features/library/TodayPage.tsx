@@ -1,0 +1,245 @@
+import { useEffect, useMemo, useState } from 'react';
+import clsx from 'clsx';
+import { ArrowRight, BookOpen, Lightbulb, Target, Wrench, Anchor } from 'lucide-react';
+import { useWorkspace } from '@/features/workspace/WorkspaceContext';
+import { useAuth } from '@/features/auth/AuthContext';
+import {
+  getActivePlan,
+  getTodayLog,
+  listAnnotations,
+  listForeshadows,
+  listInspirations,
+  listWritingLogs,
+  savePlan,
+  todayKey,
+  type DecryptedInspiration,
+  type DecryptedPlan,
+} from '@/lib/db/library';
+import type { LocalWritingLog } from '@/lib/db';
+import { ModuleBody, ModuleHeader } from '@/features/library/LibraryUI';
+
+function StatCard({ label, value, hint }: { label: string; value: string; hint?: string }) {
+  return (
+    <div className="rounded-lg border border-line bg-white px-4 py-3">
+      <div className="text-[11px] text-faint">{label}</div>
+      <div className="mt-1 font-serif text-[24px] leading-none text-ink">{value}</div>
+      {hint && <div className="mt-1.5 text-[10px] text-faint">{hint}</div>}
+    </div>
+  );
+}
+
+function streakOf(logs: LocalWritingLog[]): number {
+  const days = new Set(logs.filter((row) => row.words_added > 0).map((row) => row.log_date));
+  let streak = 0;
+  const cursor = new Date();
+  for (let i = 0; i < 400; i += 1) {
+    const key = todayKey(cursor);
+    if (days.has(key)) {
+      streak += 1;
+    } else if (i > 0) {
+      break;
+    }
+    cursor.setDate(cursor.getDate() - 1);
+  }
+  return streak;
+}
+
+export function TodayPage() {
+  const { project, docs, key, ideasCryptoKey, totalWords, selectDoc, markSyncing } = useWorkspace();
+  const { ownerId } = useAuth();
+  const [plan, setPlan] = useState<DecryptedPlan | null>(null);
+  const [logs, setLogs] = useState<LocalWritingLog[]>([]);
+  const [todayWords, setTodayWords] = useState(0);
+  const [patchCount, setPatchCount] = useState(0);
+  const [foreshadowCount, setForeshadowCount] = useState(0);
+  const [ideas, setIdeas] = useState<DecryptedInspiration[]>([]);
+  const [dailyDraft, setDailyDraft] = useState('');
+  const [totalDraft, setTotalDraft] = useState('');
+
+  useEffect(() => {
+    let active = true;
+    if (!key || !project) return;
+    (async () => {
+      const [nextPlan, log, annotations, foreshadows, history] = await Promise.all([
+        getActivePlan(key, project.id),
+        getTodayLog(project.id),
+        listAnnotations(key, project.id),
+        listForeshadows(key, project.id),
+        listWritingLogs(project.id, 30),
+      ]);
+      if (!active) return;
+      setPlan(nextPlan);
+      setTodayWords(log?.words_added ?? 0);
+      setPatchCount(annotations.filter((row) => row.kind === 'patch' && row.status === 'open').length);
+      setForeshadowCount(foreshadows.filter((row) => row.status === 'planted').length);
+      setLogs(history);
+      setDailyDraft(nextPlan?.dailyTarget ? String(nextPlan.dailyTarget) : '');
+      setTotalDraft(nextPlan?.totalTarget ? String(nextPlan.totalTarget) : '');
+    })();
+    return () => {
+      active = false;
+    };
+  }, [key, project]);
+
+  useEffect(() => {
+    let active = true;
+    if (!ideasCryptoKey) return;
+    (async () => {
+      const next = await listInspirations(ideasCryptoKey, ownerId);
+      if (active) setIdeas(next.filter((row) => row.status === 'active').slice(0, 4));
+    })();
+    return () => {
+      active = false;
+    };
+  }, [ideasCryptoKey, ownerId]);
+
+  const nextScene = useMemo(() => {
+    const scenes = docs.filter((doc) => doc.type === 'scene');
+    return scenes.find((doc) => doc.wordCount === 0) ?? scenes[scenes.length - 1] ?? null;
+  }, [docs]);
+
+  const dailyTarget = plan?.dailyTarget ?? 0;
+  const progress = dailyTarget > 0 ? Math.min(100, Math.round((todayWords / dailyTarget) * 100)) : 0;
+  const streak = streakOf(logs);
+
+  async function saveTargets() {
+    if (!key || !project) return;
+    const daily = dailyDraft.trim() ? Number(dailyDraft) : null;
+    const total = totalDraft.trim() ? Number(totalDraft) : null;
+    const saved = await savePlan(key, {
+      projectId: project.id,
+      ownerId,
+      dailyTarget: Number.isFinite(daily) ? daily : null,
+      totalTarget: Number.isFinite(total) ? total : null,
+    });
+    setPlan(saved);
+    markSyncing();
+  }
+
+  const recent = logs.slice(0, 14).reverse();
+  const maxWords = Math.max(1, ...recent.map((row) => row.words_added));
+
+  return (
+    <div className="flex min-h-0 flex-1 flex-col bg-canvas">
+      <ModuleHeader title="今日" subtitle={project ? `${project.title} · 今天写什么` : undefined} />
+      <ModuleBody>
+        <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+          <StatCard label="今日已写" value={todayWords.toLocaleString('zh-CN')} hint={dailyTarget ? `日目标 ${dailyTarget}` : '未设日目标'} />
+          <StatCard label="全书字数" value={totalWords.toLocaleString('zh-CN')} hint={plan?.totalTarget ? `总目标 ${plan.totalTarget.toLocaleString('zh-CN')}` : '未设总目标'} />
+          <StatCard label="连续写作" value={`${streak} 天`} hint="按每日有字计算" />
+          <StatCard label="待处理" value={`${patchCount + foreshadowCount}`} hint={`补丁 ${patchCount} · 伏笔 ${foreshadowCount}`} />
+        </div>
+
+        <div className="mt-4 rounded-lg border border-line bg-white p-4">
+          <div className="mb-2 flex items-center justify-between">
+            <span className="inline-flex items-center gap-1.5 text-[12px] font-medium text-ink">
+              <Target size={14} className="text-[#8a8378]" /> 今日进度
+            </span>
+            <span className="text-[11px] text-faint">
+              {todayWords.toLocaleString('zh-CN')} / {dailyTarget ? dailyTarget.toLocaleString('zh-CN') : '—'}
+            </span>
+          </div>
+          <div className="h-2 w-full overflow-hidden rounded-full bg-[#f1efec]">
+            <div className="h-full rounded-full bg-brand transition-all" style={{ width: `${progress}%` }} />
+          </div>
+          <div className="mt-3 flex flex-wrap items-center gap-2 text-[11px] text-faint">
+            <label>日目标</label>
+            <input
+              className="input h-7 w-20 py-0 text-[12px]"
+              inputMode="numeric"
+              placeholder="例如 2000"
+              value={dailyDraft}
+              onChange={(event) => setDailyDraft(event.target.value)}
+            />
+            <label>总目标</label>
+            <input
+              className="input h-7 w-24 py-0 text-[12px]"
+              inputMode="numeric"
+              placeholder="例如 700000"
+              value={totalDraft}
+              onChange={(event) => setTotalDraft(event.target.value)}
+            />
+            <button className="btn h-7 px-2.5 text-[11px]" onClick={() => void saveTargets()}>
+              保存目标
+            </button>
+          </div>
+        </div>
+
+        <div className="mt-4 grid grid-cols-1 gap-4 md:grid-cols-2">
+          <div className="rounded-lg border border-line bg-white p-4">
+            <div className="mb-3 inline-flex items-center gap-1.5 text-[12px] font-medium text-ink">
+              <BookOpen size={14} className="text-[#8a8378]" /> 下一场
+            </div>
+            {nextScene ? (
+              <button
+                type="button"
+                onClick={() => selectDoc(nextScene.id)}
+                className="flex w-full items-center justify-between rounded-md border border-line px-3 py-2 text-left hover:border-line-strong"
+              >
+                <span className="min-w-0">
+                  <span className="block truncate text-[13px] text-ink">{nextScene.title}</span>
+                  <span className="text-[10px] text-faint">
+                    {nextScene.wordCount > 0 ? `${nextScene.wordCount.toLocaleString('zh-CN')} 字` : '还没开始写'}
+                  </span>
+                </span>
+                <ArrowRight size={14} className="shrink-0 text-faint" />
+              </button>
+            ) : (
+              <p className="text-[12px] text-faint">还没有场景，先在左侧「正文」里新建。</p>
+            )}
+
+            <div className="mt-3 space-y-1.5">
+              <button
+                type="button"
+                onClick={() => selectDoc(docs.find((doc) => doc.type === 'scene')?.id ?? '')}
+                className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-[12px] text-muted hover:bg-[#f2f0ec]"
+              >
+                <Wrench size={13} className="text-[#8a8378]" /> 处理补丁
+                <span className="ml-auto text-faint">{patchCount}</span>
+              </button>
+              <div className="flex items-center gap-2 rounded-md px-2 py-1.5 text-[12px] text-muted">
+                <Anchor size={13} className="text-[#8a8378]" /> 待回收伏笔
+                <span className="ml-auto text-faint">{foreshadowCount}</span>
+              </div>
+            </div>
+          </div>
+
+          <div className="rounded-lg border border-line bg-white p-4">
+            <div className="mb-3 inline-flex items-center gap-1.5 text-[12px] font-medium text-ink">
+              <Lightbulb size={14} className="text-[#c2a45a]" /> 灵感提醒
+            </div>
+            {ideas.length ? (
+              <div className="space-y-2">
+                {ideas.map((item) => (
+                  <div key={item.id} className="rounded-md border border-line px-3 py-2">
+                    <div className="truncate text-[12px] text-ink">{item.title}</div>
+                    {item.body && <div className="mt-0.5 line-clamp-2 text-[11px] leading-5 text-muted">{item.body}</div>}
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <p className="text-[12px] text-faint">暂时没有未用的灵感。去「灵感堆」随手记一条。</p>
+            )}
+          </div>
+        </div>
+
+        {recent.length > 0 && (
+          <div className="mt-4 rounded-lg border border-line bg-white p-4">
+            <div className="mb-3 text-[12px] font-medium text-ink">近 14 天写作</div>
+            <div className="flex h-24 items-end gap-1.5">
+              {recent.map((row) => (
+                <div key={row.id} className="flex min-w-0 flex-1 flex-col items-center justify-end gap-1" title={`${row.log_date} · ${row.words_added} 字`}>
+                  <div
+                    className={clsx('w-full rounded-sm', row.words_added > 0 ? 'bg-brand/70' : 'bg-[#f1efec]')}
+                    style={{ height: `${Math.max(4, (row.words_added / maxWords) * 80)}px` }}
+                  />
+                  <span className="text-[8px] text-faint">{row.log_date.slice(5)}</span>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+      </ModuleBody>
+    </div>
+  );
+}
