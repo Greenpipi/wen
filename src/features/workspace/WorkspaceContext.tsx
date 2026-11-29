@@ -26,7 +26,7 @@ import {
   type DecryptedProject,
   type DocMeta,
 } from '@/lib/db/repo';
-import { recordWritingLog } from '@/lib/db/library';
+import { getVersionContent, recordWritingLog, snapshotDocument } from '@/lib/db/library';
 import { ideasKey } from '@/lib/crypto';
 import { countWords } from '@/lib/text/wordCount';
 import { pullProjectDocuments, pullProjectLibrary, pullProjects, pushDirty, schedulePush } from '@/lib/sync';
@@ -58,6 +58,8 @@ interface WorkspaceValue {
   reloadDocs: () => Promise<void>;
   ensureDocsTitles: (ids: string[]) => Promise<void>;
   markSyncing: () => void;
+  docRevision: number;
+  restoreDocVersion: (versionId: string) => Promise<void>;
 }
 
 const WorkspaceContext = createContext<WorkspaceValue | null>(null);
@@ -95,6 +97,7 @@ export function WorkspaceProvider({
   const [lastSavedAt, setLastSavedAt] = useState<string | null>(null);
   const [key, setKey] = useState<CryptoKey | null>(null);
   const [ideaKey, setIdeaKey] = useState<CryptoKey | null>(null);
+  const [docRevision, setDocRevision] = useState(0);
 
   const keyRef = useRef<CryptoKey | null>(null);
   const draftRef = useRef<{ content: string; meta: DocMeta } | null>(null);
@@ -102,6 +105,7 @@ export function WorkspaceProvider({
   const timerRef = useRef<number | null>(null);
   const savedWordsRef = useRef(0);
   const savedSignatureRef = useRef<string | null>(null);
+  const lastSnapshotRef = useRef<Map<string, number>>(new Map());
   const titleCacheRef = useRef<Map<string, string>>(new Map());
   const navigateRef = useRef(navigate);
   navigateRef.current = navigate;
@@ -145,6 +149,19 @@ export function WorkspaceProvider({
       );
       setDocs((prev) => prev.map((doc) => (doc.id === id ? { ...doc, wordCount: result.wordCount, updatedAt: result.updatedAt } : doc)));
       setLastSavedAt(result.updatedAt);
+      const lastSnapshot = lastSnapshotRef.current.get(id) ?? 0;
+      if (Date.now() - lastSnapshot > 5 * 60 * 1000) {
+        lastSnapshotRef.current.set(id, Date.now());
+        void snapshotDocument(projKey, {
+          id,
+          projectId,
+          ownerId,
+          title: titleCacheRef.current.get(id) ?? '',
+          content: draft.content,
+          meta: draft.meta,
+          wordCount: result.wordCount,
+        }).catch(() => {});
+      }
       if (hasCloud) {
         setSaveState('syncing');
         schedulePush(ownerId, () => setSaveState('synced'));
@@ -482,6 +499,57 @@ export function WorkspaceProvider({
     [mk, hasCloud, ownerId],
   );
 
+  const restoreDocVersion = useCallback(
+    async (versionId: string) => {
+      const projKey = keyRef.current;
+      const id = docIdRef.current;
+      if (!projKey || !id) return;
+      const draft = draftRef.current;
+      if (draft) {
+        await snapshotDocument(
+          projKey,
+          {
+            id,
+            projectId,
+            ownerId,
+            title: titleCacheRef.current.get(id) ?? '',
+            content: draft.content,
+            meta: draft.meta,
+            wordCount: countWords(draft.content),
+          },
+          '恢复前',
+        ).catch(() => false);
+      }
+      const version = await getVersionContent(projKey, versionId);
+      if (!version) return;
+      const meta = (version.meta && typeof version.meta === 'object' ? version.meta : {}) as DocMeta;
+      const result = await saveDocumentContent(projKey, { id, content: version.content, meta });
+      draftRef.current = { content: version.content, meta };
+      savedSignatureRef.current = `${id}:${version.content}:${JSON.stringify(meta)}`;
+      savedWordsRef.current = result.wordCount;
+      lastSnapshotRef.current.set(id, Date.now());
+      setCurrent((prev) =>
+        prev && prev.id === id
+          ? { ...prev, content: version.content, meta, wordCount: result.wordCount, updatedAt: result.updatedAt }
+          : prev,
+      );
+      setDocs((prev) =>
+        prev.map((doc) =>
+          doc.id === id ? { ...doc, wordCount: result.wordCount, updatedAt: result.updatedAt } : doc,
+        ),
+      );
+      setLastSavedAt(result.updatedAt);
+      setDocRevision((prev) => prev + 1);
+      if (hasCloud) {
+        setSaveState('syncing');
+        schedulePush(ownerId, () => setSaveState('synced'));
+      } else {
+        setSaveState('saved');
+      }
+    },
+    [projectId, ownerId, hasCloud],
+  );
+
   const selectDoc = useCallback((id: string) => navigateRef.current(`/p/${projectId}/d/${id}`), [projectId]);
   const markSyncing = useCallback(() => {
     if (!hasCloud) return;
@@ -515,6 +583,8 @@ export function WorkspaceProvider({
       reloadDocs,
       ensureDocsTitles,
       markSyncing,
+      docRevision,
+      restoreDocVersion,
     }),
     [
       project,
@@ -539,6 +609,8 @@ export function WorkspaceProvider({
       reloadDocs,
       ensureDocsTitles,
       markSyncing,
+      docRevision,
+      restoreDocVersion,
     ],
   );
 

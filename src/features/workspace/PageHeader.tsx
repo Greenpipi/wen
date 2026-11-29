@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react';
 import { formatDistanceToNow } from 'date-fns';
 import { zhCN } from 'date-fns/locale';
-import { ChevronRight, Menu, SlidersHorizontal } from 'lucide-react';
+import { ChevronRight, History, Menu, SlidersHorizontal } from 'lucide-react';
 import { useWorkspace } from '@/features/workspace/WorkspaceContext';
 import { SettingsPopover } from '@/features/settings/SettingsPopover';
+import { VersionHistory } from '@/features/workspace/VersionHistory';
 
 const TYPE_LABEL: Record<string, string> = {
   part: '卷',
@@ -41,6 +42,7 @@ export function PageHeader({
 }) {
   const { project, current, docs, renameDoc } = useWorkspace();
   const [title, setTitle] = useState('');
+  const [historyOpen, setHistoryOpen] = useState(false);
 
   useEffect(() => {
     setTitle(current?.title ?? '');
@@ -89,6 +91,17 @@ export function PageHeader({
         {current && (
           <button
             type="button"
+            title="历史版本"
+            aria-label="历史版本"
+            className="rounded p-1 text-muted hover:bg-[#f2f0ec]"
+            onClick={() => setHistoryOpen(true)}
+          >
+            <History size={16} />
+          </button>
+        )}
+        {current && (
+          <button
+            type="button"
             title="场景属性"
             className="rounded p-1 text-muted hover:bg-[#f2f0ec] lg:hidden"
             onClick={onOpenProperties}
@@ -98,6 +111,7 @@ export function PageHeader({
         )}
         <SettingsPopover />
       </div>
+      <VersionHistory open={historyOpen} onClose={() => setHistoryOpen(false)} />
 
       {current && (
         <div className="px-6 pb-4 pt-2 md:px-10">

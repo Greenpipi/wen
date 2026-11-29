@@ -60,7 +60,7 @@ function ToolButton({
 }
 
 export function EditorPane() {
-  const { current, updateDraft, docs, selectDoc, addDoc, key, project, markSyncing, reloadDocs } = useWorkspace();
+  const { current, updateDraft, docs, selectDoc, addDoc, key, project, markSyncing, reloadDocs, docRevision } = useWorkspace();
   const { ownerId } = useAuth();
   const [toast, setToast] = useState<string | null>(null);
   const [selectionWords, setSelectionWords] = useState(0);
@@ -173,7 +173,7 @@ export function EditorPane() {
     editor.commands.setContent(current.content || '', false);
     editor.commands.focus('end');
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [current?.id, editor]);
+  }, [current?.id, docRevision, editor]);
 
   // 加载当前文档的注释并刷新内联标记
   useEffect(() => {

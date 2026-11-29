@@ -214,6 +214,31 @@ export function VaultProvider({ children }: { children: ReactNode }) {
     setStatus(keyMaterial ? 'locked' : 'setup');
   }, [keyMaterial, ownerId]);
 
+  // 闲置 15 分钟后自动锁定；切回页面时也会补一次判断
+  useEffect(() => {
+    if (status !== 'unlocked') return;
+    const idleLimit = 15 * 60 * 1000;
+    let lastActive = Date.now();
+    const touch = () => {
+      lastActive = Date.now();
+    };
+    const checkIdle = () => {
+      if (Date.now() - lastActive >= idleLimit) lock();
+    };
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') checkIdle();
+    };
+    const events: Array<keyof WindowEventMap> = ['pointerdown', 'keydown', 'wheel', 'touchstart'];
+    events.forEach((name) => window.addEventListener(name, touch, { passive: true }));
+    document.addEventListener('visibilitychange', onVisible);
+    const timer = window.setInterval(checkIdle, 60 * 1000);
+    return () => {
+      window.clearInterval(timer);
+      events.forEach((name) => window.removeEventListener(name, touch));
+      document.removeEventListener('visibilitychange', onVisible);
+    };
+  }, [status, lock]);
+
   const acknowledgeRecovery = useCallback(() => setRecoveryCode(null), []);
   const clearError = useCallback(() => setError(null), []);
 
