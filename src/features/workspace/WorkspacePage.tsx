@@ -1,5 +1,6 @@
 import { useState } from 'react';
-import { useParams } from 'react-router-dom';
+import { useLocation, useParams } from 'react-router-dom';
+import clsx from 'clsx';
 import { Minimize2, X } from 'lucide-react';
 import { Sidebar } from '@/features/workspace/Sidebar';
 import { PageHeader } from '@/features/workspace/PageHeader';
@@ -8,6 +9,10 @@ import { PropertiesPanel } from '@/features/workspace/PropertiesPanel';
 import { WorkspaceProvider, useWorkspace } from '@/features/workspace/WorkspaceContext';
 import { CommandPalette } from '@/features/workspace/CommandPalette';
 import { MobileNav } from '@/features/workspace/MobileNav';
+import {
+  ImmersiveChromeProvider,
+  useImmersiveChromeState,
+} from '@/features/workspace/ImmersiveChrome';
 import { ModulePage } from '@/features/library/ModulePage';
 import { useWritingSettings } from '@/features/settings/WritingSettings';
 
@@ -16,9 +21,12 @@ function WorkspaceShell({ section }: { section?: string }) {
   const [propertiesOpen, setPropertiesOpen] = useState(false);
   const { settings, update } = useWritingSettings();
   const { conflictNotice, dismissConflictNotice } = useWorkspace();
+  const location = useLocation();
+  const chromeHidden = useImmersiveChromeState(location.pathname);
   const focus = settings.focusMode && !section;
 
   return (
+    <ImmersiveChromeProvider value={chromeHidden}>
     <div className="relative flex h-full flex-col overflow-hidden bg-canvas">
       <CommandPalette />
       <div className="flex min-h-0 flex-1">
@@ -28,7 +36,16 @@ function WorkspaceShell({ section }: { section?: string }) {
             <ModulePage section={section} />
           ) : (
             <>
-              {!focus && <PageHeader onOpenSidebar={() => setSidebarOpen(true)} onOpenProperties={() => setPropertiesOpen(true)} />}
+              {!focus && (
+                <div
+                  className={clsx(
+                    'shrink-0 overflow-hidden transition-[max-height,opacity] duration-200 ease-out',
+                    chromeHidden ? 'max-h-0 opacity-0' : 'max-h-[260px] opacity-100',
+                  )}
+                >
+                  <PageHeader onOpenSidebar={() => setSidebarOpen(true)} onOpenProperties={() => setPropertiesOpen(true)} />
+                </div>
+              )}
               <div className="flex min-h-0 flex-1">
                 <EditorPane />
                 {!focus && <PropertiesPanel mobileOpen={propertiesOpen} onClose={() => setPropertiesOpen(false)} />}
@@ -46,7 +63,16 @@ function WorkspaceShell({ section }: { section?: string }) {
           </button>
         )}
       </div>
-      {!focus && <MobileNav section={section} onOpenSidebar={() => setSidebarOpen(true)} />}
+      {!focus && (
+        <div
+          className={clsx(
+            'shrink-0 overflow-hidden transition-[max-height,opacity] duration-200 ease-out md:hidden',
+            chromeHidden ? 'max-h-0 opacity-0' : 'max-h-[120px] opacity-100',
+          )}
+        >
+          <MobileNav section={section} onOpenSidebar={() => setSidebarOpen(true)} />
+        </div>
+      )}
       {conflictNotice && (
         <div className="absolute left-1/2 top-3 z-30 w-[min(92vw,440px)] -translate-x-1/2 rounded-xl border border-amber-300/80 bg-amber-50 px-4 py-3 text-[12px] leading-relaxed text-amber-900 shadow-lg">
           <div className="flex items-start gap-2">
@@ -69,6 +95,7 @@ function WorkspaceShell({ section }: { section?: string }) {
         </div>
       )}
     </div>
+    </ImmersiveChromeProvider>
   );
 }
 

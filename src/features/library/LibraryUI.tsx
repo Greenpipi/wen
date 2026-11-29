@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import clsx from 'clsx';
 import { Lock } from 'lucide-react';
+import { useImmersiveChrome } from '@/features/workspace/ImmersiveChrome';
 
 export function ModuleHeader({
   title,
@@ -11,8 +12,14 @@ export function ModuleHeader({
   subtitle?: string;
   actions?: ReactNode;
 }) {
+  const chromeHidden = useImmersiveChrome();
   return (
-    <header className="shrink-0 border-b border-line">
+    <header
+      className={clsx(
+        'shrink-0 overflow-hidden border-b transition-[max-height,opacity] duration-200 ease-out',
+        chromeHidden ? 'max-h-0 border-transparent opacity-0' : 'max-h-[200px] border-line opacity-100',
+      )}
+    >
       <div className="mx-auto flex max-w-[920px] items-end justify-between gap-2 px-6 pb-4 pt-5 md:gap-4 md:px-10">
         <div className="min-w-0">
           {subtitle && <div className="mb-1 truncate text-[11px] text-faint">{subtitle}</div>}

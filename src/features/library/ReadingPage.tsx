@@ -1,7 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { ChevronLeft, ChevronRight, FileText, List, Minus, Square, Volume2 } from 'lucide-react';
+import { useSearchParams } from 'react-router-dom';
+import { ChevronLeft, ChevronRight, FileText, List, Minus, Square, Volume2, X } from 'lucide-react';
 import clsx from 'clsx';
 import { useWorkspace } from '@/features/workspace/WorkspaceContext';
+import { useImmersiveChrome } from '@/features/workspace/ImmersiveChrome';
 import { loadDocument, type DecryptedDocument } from '@/lib/db/repo';
 import { readScroll, restoreScroll, writeScroll } from '@/lib/scrollMemory';
 import { ModuleBody, ModuleHeader } from '@/features/library/LibraryUI';
@@ -12,7 +14,7 @@ interface ReadingUnit {
   type: 'chapter' | 'scene';
 }
 
-function buildUnits(docs: DecryptedDocument[]): ReadingUnit[] {
+function buildUnits(docs: DecryptedDocument[], focusDocId?: string | null): ReadingUnit[] {
   const chapterIds = new Set(docs.filter((doc) => doc.type === 'chapter').map((doc) => doc.id));
   const units: ReadingUnit[] = [];
   for (const doc of docs) {
@@ -20,12 +22,30 @@ function buildUnits(docs: DecryptedDocument[]): ReadingUnit[] {
     if (doc.type === 'scene' && doc.parentId && chapterIds.has(doc.parentId)) continue;
     units.push({ id: doc.id, title: doc.title || '未命名', type: doc.type === 'chapter' ? 'chapter' : 'scene' });
   }
+  // 从正文直接进来时，即使这一篇被章聚合掉了，也要能单独读它
+  if (focusDocId && !units.some((unit) => unit.id === focusDocId)) {
+    const doc = docs.find((item) => item.id === focusDocId);
+    if (doc && (doc.type === 'scene' || doc.type === 'chapter')) {
+      const unit: ReadingUnit = {
+        id: doc.id,
+        title: doc.title || '未命名',
+        type: doc.type === 'chapter' ? 'chapter' : 'scene',
+      };
+      const parentIndex = doc.parentId ? units.findIndex((item) => item.id === doc.parentId) : -1;
+      if (parentIndex >= 0) units.splice(parentIndex + 1, 0, unit);
+      else units.push(unit);
+    }
+  }
   return units;
 }
 
 export function ReadingPage() {
-  const { project, docs, key } = useWorkspace();
+  const { project, docs, key, selectDoc } = useWorkspace();
+  const [searchParams] = useSearchParams();
+  const focusDocId = searchParams.get('doc');
+  const chromeHidden = useImmersiveChrome();
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const appliedFocusRef = useRef<string | null>(null);
   const [html, setHtml] = useState('');
   const [loading, setLoading] = useState(false);
   const [tocOpen, setTocOpen] = useState(false);
@@ -35,7 +55,7 @@ export function ReadingPage() {
   const selectedRef = useRef<string | null>(null);
   const speechSupported = typeof window !== 'undefined' && 'speechSynthesis' in window;
 
-  const units = useMemo(() => buildUnits(docs), [docs]);
+  const units = useMemo(() => buildUnits(docs, focusDocId), [docs, focusDocId]);
   const unitsRef = useRef(units);
   unitsRef.current = units;
   const docsRef = useRef(docs);
@@ -45,9 +65,14 @@ export function ReadingPage() {
   const current = index >= 0 ? units[index] : null;
   selectedRef.current = selectedId;
 
-  // 优先回到上次读的那一篇，否则从第一篇开始
+  // 从正文进入时先读当前那一篇；否则回到上次读的那篇，再从第一篇开始
   useEffect(() => {
     if (!units.length) return;
+    if (focusDocId && appliedFocusRef.current !== focusDocId && units.some((unit) => unit.id === focusDocId)) {
+      appliedFocusRef.current = focusDocId;
+      setSelectedId(focusDocId);
+      return;
+    }
     if (selectedId && units.some((unit) => unit.id === selectedId)) return;
     let stored: string | null = null;
     if (projectId) {
@@ -59,7 +84,7 @@ export function ReadingPage() {
     }
     const target = stored && units.some((unit) => unit.id === stored) ? stored : units[0].id;
     setSelectedId(target);
-  }, [units, selectedId, projectId]);
+  }, [units, selectedId, projectId, focusDocId]);
 
   useEffect(() => {
     if (!projectId || !selectedId) return;
@@ -218,6 +243,14 @@ export function ReadingPage() {
             <button type="button" className="btn text-[12px] lg:hidden" onClick={() => setTocOpen((open) => !open)}>
               <List size={14} /> 目录
             </button>
+            <button
+              type="button"
+              className="btn text-[12px]"
+              onClick={() => selectedId && selectDoc(selectedId)}
+              title="关闭阅读，回到这一篇的编辑"
+            >
+              <X size={14} /> 关闭
+            </button>
           </>
         }
       />
@@ -231,6 +264,7 @@ export function ReadingPage() {
 
         <div
           ref={scrollRef}
+          data-immersive-scroll=""
           className="min-h-0 flex-1 overflow-y-auto"
           onScroll={() => {
             if (restoringScrollRef.current) return;
@@ -287,6 +321,16 @@ export function ReadingPage() {
           </article>
         </div>
       </div>
+      {chromeHidden && selectedId && (
+        <button
+          type="button"
+          onClick={() => selectDoc(selectedId)}
+          aria-label="关闭阅读，回到编辑"
+          className="fixed right-4 top-3 z-30 flex h-9 w-9 items-center justify-center rounded-full border border-line bg-surface/95 text-ink shadow-md backdrop-blur transition-opacity"
+        >
+          <X size={16} />
+        </button>
+      )}
     </>
   );
 }

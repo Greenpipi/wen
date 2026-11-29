@@ -5,6 +5,7 @@ import Placeholder from '@tiptap/extension-placeholder';
 import {
   Anchor,
   Bold,
+  BookOpen,
   Columns2,
   Heading2,
   Italic,
@@ -17,6 +18,7 @@ import {
   Wrench,
 } from 'lucide-react';
 import clsx from 'clsx';
+import { useNavigate } from 'react-router-dom';
 import { useWorkspace } from '@/features/workspace/WorkspaceContext';
 import { useAuth } from '@/features/auth/AuthContext';
 import { createDocument, loadDocument } from '@/lib/db/repo';
@@ -63,6 +65,7 @@ function ToolButton({
 export function EditorPane() {
   const { current, updateDraft, docs, selectDoc, addDoc, key, project, markSyncing, reloadDocs, docRevision } = useWorkspace();
   const { ownerId } = useAuth();
+  const navigate = useNavigate();
   const [toast, setToast] = useState<string | null>(null);
   const [selectionWords, setSelectionWords] = useState(0);
   const [showRef, setShowRef] = useState(false);
@@ -351,6 +354,14 @@ export function EditorPane() {
           <Redo2 size={15} />
         </ToolButton>
         <span className="mx-1.5 h-4 w-px bg-line" />
+        {(current.type === 'scene' || current.type === 'chapter') && (
+          <ToolButton
+            title="阅读本篇"
+            onClick={() => navigate(`/p/${current.projectId}/x/reading?doc=${current.id}`)}
+          >
+            <BookOpen size={15} />
+          </ToolButton>
+        )}
         <ToolButton title="分屏参考" active={showRef} onClick={() => setShowRef((value) => !value)}>
           <Columns2 size={15} />
         </ToolButton>
@@ -367,6 +378,7 @@ export function EditorPane() {
       <div className="flex min-h-0 flex-1">
         <div
           ref={scrollBoxRef}
+          data-immersive-scroll=""
           className="min-h-0 flex-1 overflow-y-auto"
           onScroll={() => {
             if (restoringScrollRef.current) return;
