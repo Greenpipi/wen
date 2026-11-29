@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { formatDistanceToNow } from 'date-fns';
 import { zhCN } from 'date-fns/locale';
-import { ChevronRight, History, Menu, SlidersHorizontal } from 'lucide-react';
+import { BookOpen, ChevronRight, History, Menu, SlidersHorizontal } from 'lucide-react';
 import { useWorkspace } from '@/features/workspace/WorkspaceContext';
 import { SettingsPopover } from '@/features/settings/SettingsPopover';
 import { VersionHistory } from '@/features/workspace/VersionHistory';
@@ -41,6 +42,7 @@ export function PageHeader({
   onOpenProperties?: () => void;
 }) {
   const { project, current, docs, renameDoc } = useWorkspace();
+  const navigate = useNavigate();
   const [title, setTitle] = useState('');
   const [historyOpen, setHistoryOpen] = useState(false);
 
@@ -88,6 +90,17 @@ export function PageHeader({
         <span className="hidden sm:inline-flex">
           <SaveBadge />
         </span>
+        {current && (current.type === 'scene' || current.type === 'chapter') && (
+          <button
+            type="button"
+            title="阅读本篇"
+            onClick={() => navigate(`/p/${current.projectId}/x/reading?doc=${current.id}`)}
+            className="inline-flex shrink-0 items-center gap-1 rounded px-1.5 py-1 text-[12px] text-muted hover:bg-[#f2f0ec]"
+          >
+            <BookOpen size={15} />
+            阅读
+          </button>
+        )}
         {current && (
           <button
             type="button"

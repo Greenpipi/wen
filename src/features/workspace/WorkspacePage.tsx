@@ -22,11 +22,12 @@ function WorkspaceShell({ section }: { section?: string }) {
   const { settings, update } = useWritingSettings();
   const { conflictNotice, dismissConflictNotice } = useWorkspace();
   const location = useLocation();
-  const chromeHidden = useImmersiveChromeState(location.pathname);
+  const immersive = useImmersiveChromeState(location.pathname);
+  const chromeHidden = immersive.hidden;
   const focus = settings.focusMode && !section;
 
   return (
-    <ImmersiveChromeProvider value={chromeHidden}>
+    <ImmersiveChromeProvider value={immersive}>
     <div className="relative flex h-full flex-col overflow-hidden bg-canvas">
       <CommandPalette />
       <div className="flex min-h-0 flex-1">

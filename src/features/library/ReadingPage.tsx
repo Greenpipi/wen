@@ -43,7 +43,7 @@ export function ReadingPage() {
   const { project, docs, key, selectDoc } = useWorkspace();
   const [searchParams] = useSearchParams();
   const focusDocId = searchParams.get('doc');
-  const chromeHidden = useImmersiveChrome();
+  const { hidden: chromeHidden, notifyScroll } = useImmersiveChrome();
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const appliedFocusRef = useRef<string | null>(null);
   const [html, setHtml] = useState('');
@@ -266,11 +266,12 @@ export function ReadingPage() {
           ref={scrollRef}
           data-immersive-scroll=""
           className="min-h-0 flex-1 overflow-y-auto"
-          onScroll={() => {
+          onScroll={(event) => {
+            const el = event.currentTarget;
             if (restoringScrollRef.current) return;
             const id = selectedRef.current;
-            const el = scrollRef.current;
-            if (id && el) writeScroll(`read:${id}`, el.scrollTop);
+            if (id) writeScroll(`read:${id}`, el.scrollTop);
+            notifyScroll(el);
           }}
         >
           {tocOpen && (

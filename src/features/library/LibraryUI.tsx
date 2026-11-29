@@ -12,7 +12,7 @@ export function ModuleHeader({
   subtitle?: string;
   actions?: ReactNode;
 }) {
-  const chromeHidden = useImmersiveChrome();
+  const { hidden: chromeHidden } = useImmersiveChrome();
   return (
     <header
       className={clsx(

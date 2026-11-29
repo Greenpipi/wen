@@ -5,7 +5,6 @@ import Placeholder from '@tiptap/extension-placeholder';
 import {
   Anchor,
   Bold,
-  BookOpen,
   Columns2,
   Heading2,
   Italic,
@@ -18,8 +17,8 @@ import {
   Wrench,
 } from 'lucide-react';
 import clsx from 'clsx';
-import { useNavigate } from 'react-router-dom';
 import { useWorkspace } from '@/features/workspace/WorkspaceContext';
+import { useImmersiveChrome } from '@/features/workspace/ImmersiveChrome';
 import { useAuth } from '@/features/auth/AuthContext';
 import { createDocument, loadDocument } from '@/lib/db/repo';
 import { createAnnotation, createForeshadow, listAnnotationsForDocument, listCharacters, type DecryptedAnnotation, type DecryptedCharacter } from '@/lib/db/library';
@@ -65,7 +64,7 @@ function ToolButton({
 export function EditorPane() {
   const { current, updateDraft, docs, selectDoc, addDoc, key, project, markSyncing, reloadDocs, docRevision } = useWorkspace();
   const { ownerId } = useAuth();
-  const navigate = useNavigate();
+  const { hidden: chromeHidden, notifyScroll } = useImmersiveChrome();
   const [toast, setToast] = useState<string | null>(null);
   const [selectionWords, setSelectionWords] = useState(0);
   const [showRef, setShowRef] = useState(false);
@@ -319,6 +318,12 @@ export function EditorPane() {
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
+      <div
+        className={clsx(
+          'shrink-0 overflow-hidden transition-[max-height,opacity] duration-200 ease-out',
+          chromeHidden ? 'max-h-0 opacity-0' : 'max-h-[64px] opacity-100',
+        )}
+      >
       <div className="flex items-center gap-0.5 overflow-x-auto border-b border-line px-4 py-1.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden md:px-8">
         <ToolButton title="粗体" active={editor?.isActive('bold')} onClick={() => editor?.chain().focus().toggleBold().run()}>
           <Bold size={15} />
@@ -354,14 +359,6 @@ export function EditorPane() {
           <Redo2 size={15} />
         </ToolButton>
         <span className="mx-1.5 h-4 w-px bg-line" />
-        {(current.type === 'scene' || current.type === 'chapter') && (
-          <ToolButton
-            title="阅读本篇"
-            onClick={() => navigate(`/p/${current.projectId}/x/reading?doc=${current.id}`)}
-          >
-            <BookOpen size={15} />
-          </ToolButton>
-        )}
         <ToolButton title="分屏参考" active={showRef} onClick={() => setShowRef((value) => !value)}>
           <Columns2 size={15} />
         </ToolButton>
@@ -370,6 +367,7 @@ export function EditorPane() {
             <Rows3 size={15} />
           </ToolButton>
         )}
+      </div>
       </div>
 
       {continuous && (current.type === 'part' || current.type === 'chapter') ? (
@@ -380,11 +378,12 @@ export function EditorPane() {
           ref={scrollBoxRef}
           data-immersive-scroll=""
           className="min-h-0 flex-1 overflow-y-auto"
-          onScroll={() => {
+          onScroll={(event) => {
+            const el = event.currentTarget;
             if (restoringScrollRef.current) return;
             const key = scrollKeyRef.current;
-            const el = scrollBoxRef.current;
-            if (key && el) writeScroll(key, el.scrollTop);
+            if (key) writeScroll(key, el.scrollTop);
+            notifyScroll(el);
           }}
         >
           <div
