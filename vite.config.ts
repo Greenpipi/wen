@@ -7,6 +7,10 @@ export default defineConfig({
   base: process.env.VITE_BASE_PATH || '/',
   define: {
     'process.env.IS_PREACT': JSON.stringify('false'),
+    __BUILD_ID__: JSON.stringify(
+      process.env.GITHUB_SHA?.slice(0, 7) ??
+        new Date().toISOString().slice(5, 16).replace('T', ' '),
+    ),
   },
   resolve: {
     alias: { '@': path.resolve(__dirname, 'src') },

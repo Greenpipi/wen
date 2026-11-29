@@ -690,6 +690,7 @@ export function Sidebar({ mobileOpen, onClose }: SidebarProps) {
               <MoreHorizontal size={14} />
             </button>
           </div>
+          <div className="px-1 pt-1 text-[10px] text-faint">版本 {__BUILD_ID__}</div>
         </div>
       </aside>
       {drag && (
