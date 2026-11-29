@@ -75,6 +75,11 @@ const DEFAULT_TITLE: Record<DocType, string> = {
   research: '资料',
 };
 
+/** 记住每部作品上次写到的文档，重新进入时回到原位，而不是落在第一个空场景。 */
+function lastDocKey(projectId: string) {
+  return `wen.last-doc.${projectId}`;
+}
+
 export function WorkspaceProvider({
   projectId,
   docId,
@@ -354,17 +359,23 @@ export function WorkspaceProvider({
       savedSignatureRef.current = `${loaded.id}:${loaded.content}:${JSON.stringify(loaded.meta)}`;
       savedWordsRef.current = loaded.wordCount;
       setLastSavedAt(loaded.updatedAt);
+      localStorage.setItem(lastDocKey(projectId), loaded.id);
     })();
     return () => {
       active = false;
     };
-  }, [docId, loading]);
+  }, [docId, loading, projectId]);
 
-  // 没有指定文档时自动选中第一个场景
+  // 没有指定文档时回到上次写到的位置；没有记录则选最近编辑过的场景
   useEffect(() => {
     if (!enableAutoSelect || loading || docId || !docs.length) return;
-    const first = docs.find((doc) => doc.type === 'scene') ?? docs[0];
-    navigateRef.current(`/p/${projectId}/d/${first.id}`, { replace: true });
+    const remembered = localStorage.getItem(lastDocKey(projectId));
+    const rememberedDoc = remembered ? docs.find((doc) => doc.id === remembered) : undefined;
+    const recentScene = docs
+      .filter((doc) => doc.type === 'scene')
+      .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))[0];
+    const target = rememberedDoc ?? recentScene ?? docs[0];
+    navigateRef.current(`/p/${projectId}/d/${target.id}`, { replace: true });
   }, [enableAutoSelect, loading, docId, docs, projectId]);
 
   // 离开页面、刷新或切到后台前落盘，避免丢失未到防抖间隔的修改
@@ -445,6 +456,7 @@ export function WorkspaceProvider({
       }
       await softDeleteDocument(id);
       titleCacheRef.current.delete(id);
+      if (localStorage.getItem(lastDocKey(projectId)) === id) localStorage.removeItem(lastDocKey(projectId));
       await reloadDocs();
       if (hasCloud) schedulePush(ownerId);
       if (docIdRef.current === id) {
@@ -485,6 +497,7 @@ export function WorkspaceProvider({
     async (id: string) => {
       await softDeleteProject(id);
       if (hasCloud) schedulePush(ownerId);
+      localStorage.removeItem(lastDocKey(id));
       if (!mk) return;
       if (id !== projectId) {
         setProjects(await listProjects(mk, ownerId));
