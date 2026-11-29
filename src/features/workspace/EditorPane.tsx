@@ -25,6 +25,7 @@ import { buildSuggestItems, computeSuggest, SLASH_COMMANDS, type SuggestItem, ty
 import { createAnnotationExtension } from '@/features/workspace/annotationExtension';
 import { createPageLinkExtension } from '@/features/workspace/pageLinkExtension';
 import { countWords, readingMinutes } from '@/lib/text/wordCount';
+import { readScroll, restoreScroll, writeScroll } from '@/lib/scrollMemory';
 import { ContinuousEditor } from '@/features/workspace/ContinuousEditor';
 import { SaveBadge } from '@/features/workspace/PageHeader';
 
@@ -83,6 +84,11 @@ export function EditorPane() {
   draftRef.current = updateDraft;
   const annRef = useRef<DecryptedAnnotation[]>([]);
   const annotationExtension = useMemo(() => createAnnotationExtension(() => annRef.current), []);
+  // 正文滚动位置按文档记忆，切换文档 / 切换阅读模式后回来都能停在原处
+  const scrollBoxRef = useRef<HTMLDivElement | null>(null);
+  const scrollKeyRef = useRef<string | null>(null);
+  const restoringScrollRef = useRef(false);
+  scrollKeyRef.current = current ? `edit:${current.id}` : null;
 
   function flash(message: string) {
     setToast(message);
@@ -171,9 +177,27 @@ export function EditorPane() {
   useEffect(() => {
     if (!editor || !current) return;
     editor.commands.setContent(current.content || '', false);
-    editor.commands.focus('end');
+    // 光标放到末尾方便续写，但不要把视口也拽到最底部
+    editor.commands.focus('end', { scrollIntoView: false });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [current?.id, docRevision, editor]);
+
+  // 内容替换后再恢复滚动位置，避免被 focus / 浏览器自动滚动覆盖
+  useEffect(() => {
+    const el = scrollBoxRef.current;
+    if (!el || !current) return;
+    const saved = readScroll(`edit:${current.id}`) ?? 0;
+    restoringScrollRef.current = true;
+    const cancel = restoreScroll(el, saved);
+    const timer = window.setTimeout(() => {
+      restoringScrollRef.current = false;
+    }, 90);
+    return () => {
+      cancel();
+      window.clearTimeout(timer);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [current?.id, docRevision, continuous, editor]);
 
   // 加载当前文档的注释并刷新内联标记
   useEffect(() => {
@@ -341,7 +365,16 @@ export function EditorPane() {
         <ContinuousEditor rootDoc={current} />
       ) : (
       <div className="flex min-h-0 flex-1">
-        <div className="min-h-0 flex-1 overflow-y-auto">
+        <div
+          ref={scrollBoxRef}
+          className="min-h-0 flex-1 overflow-y-auto"
+          onScroll={() => {
+            if (restoringScrollRef.current) return;
+            const key = scrollKeyRef.current;
+            const el = scrollBoxRef.current;
+            if (key && el) writeScroll(key, el.scrollTop);
+          }}
+        >
           <div
             className="wen-editor mx-auto max-w-[760px] px-6 pb-40 pt-7 md:px-10"
             onClick={(event) => {

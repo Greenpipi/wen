@@ -3,6 +3,7 @@ import { ChevronLeft, ChevronRight, FileText, List, Minus, Square, Volume2 } fro
 import clsx from 'clsx';
 import { useWorkspace } from '@/features/workspace/WorkspaceContext';
 import { loadDocument, type DecryptedDocument } from '@/lib/db/repo';
+import { readScroll, restoreScroll, writeScroll } from '@/lib/scrollMemory';
 import { ModuleBody, ModuleHeader } from '@/features/library/LibraryUI';
 
 interface ReadingUnit {
@@ -30,31 +31,58 @@ export function ReadingPage() {
   const [tocOpen, setTocOpen] = useState(false);
   const [speaking, setSpeaking] = useState(false);
   const scrollRef = useRef<HTMLDivElement | null>(null);
+  const restoringScrollRef = useRef(false);
+  const selectedRef = useRef<string | null>(null);
   const speechSupported = typeof window !== 'undefined' && 'speechSynthesis' in window;
 
   const units = useMemo(() => buildUnits(docs), [docs]);
+  const unitsRef = useRef(units);
+  unitsRef.current = units;
+  const docsRef = useRef(docs);
+  docsRef.current = docs;
+  const projectId = project?.id ?? null;
   const index = units.findIndex((unit) => unit.id === selectedId);
   const current = index >= 0 ? units[index] : null;
+  selectedRef.current = selectedId;
 
-  // 默认从第一篇开始
+  // 优先回到上次读的那一篇，否则从第一篇开始
   useEffect(() => {
+    if (!units.length) return;
     if (selectedId && units.some((unit) => unit.id === selectedId)) return;
-    if (units.length) setSelectedId(units[0].id);
-  }, [units, selectedId]);
+    let stored: string | null = null;
+    if (projectId) {
+      try {
+        stored = sessionStorage.getItem(`wen.read-sel:${projectId}`);
+      } catch {
+        stored = null;
+      }
+    }
+    const target = stored && units.some((unit) => unit.id === stored) ? stored : units[0].id;
+    setSelectedId(target);
+  }, [units, selectedId, projectId]);
+
+  useEffect(() => {
+    if (!projectId || !selectedId) return;
+    try {
+      sessionStorage.setItem(`wen.read-sel:${projectId}`, selectedId);
+    } catch {
+      // 隐私模式下写入失败不影响阅读
+    }
+  }, [projectId, selectedId]);
 
   useEffect(() => {
     let active = true;
     if (!key || !selectedId) return;
     (async () => {
       setLoading(true);
-      const unit = units.find((item) => item.id === selectedId);
+      const unit = unitsRef.current.find((item) => item.id === selectedId);
       let next = '';
       if (unit?.type === 'chapter') {
         const chapter = await loadDocument(key, selectedId);
         next = chapter?.content ?? '';
         // 章本身没正文时，按顺序拼接下辖场景，保持与导出一致的阅读结果
         if (!next.trim()) {
-          const scenes = docs
+          const scenes = docsRef.current
             .filter((doc) => doc.type === 'scene' && doc.parentId === selectedId)
             .sort((a, b) => a.sortOrder - b.sortOrder);
           const parts = await Promise.all(scenes.map((scene) => loadDocument(key, scene.id)));
@@ -70,12 +98,28 @@ export function ReadingPage() {
       if (!active) return;
       setHtml(next);
       setLoading(false);
-      scrollRef.current?.scrollTo({ top: 0 });
     })();
     return () => {
       active = false;
     };
-  }, [key, selectedId, units, docs]);
+  }, [key, selectedId]);
+
+  // 正文渲染出来后恢复这一篇的滚动位置
+  useEffect(() => {
+    if (loading || !selectedId) return;
+    const el = scrollRef.current;
+    if (!el) return;
+    const saved = readScroll(`read:${selectedId}`) ?? 0;
+    restoringScrollRef.current = true;
+    const cancel = restoreScroll(el, saved);
+    const timer = window.setTimeout(() => {
+      restoringScrollRef.current = false;
+    }, 90);
+    return () => {
+      cancel();
+      window.clearTimeout(timer);
+    };
+  }, [loading, selectedId, html]);
 
   function stopSpeech() {
     if (!speechSupported) return;
@@ -108,12 +152,16 @@ export function ReadingPage() {
     };
   }, [speechSupported]);
 
+  function openUnit(id: string) {
+    stopSpeech();
+    // 切换期间内容变短可能触发滚动钳制，先暂停记录，等恢复完成再继续
+    restoringScrollRef.current = true;
+    setSelectedId(id);
+  }
+
   function go(step: number) {
     const next = units[index + step];
-    if (next) {
-      stopSpeech();
-      setSelectedId(next.id);
-    }
+    if (next) openUnit(next.id);
   }
 
   const toc = (
@@ -123,8 +171,7 @@ export function ReadingPage() {
           key={unit.id}
           type="button"
           onClick={() => {
-            stopSpeech();
-            setSelectedId(unit.id);
+            openUnit(unit.id);
             setTocOpen(false);
           }}
           className={clsx(
@@ -182,7 +229,16 @@ export function ReadingPage() {
           {toc}
         </aside>
 
-        <div ref={scrollRef} className="min-h-0 flex-1 overflow-y-auto">
+        <div
+          ref={scrollRef}
+          className="min-h-0 flex-1 overflow-y-auto"
+          onScroll={() => {
+            if (restoringScrollRef.current) return;
+            const id = selectedRef.current;
+            const el = scrollRef.current;
+            if (id && el) writeScroll(`read:${id}`, el.scrollTop);
+          }}
+        >
           {tocOpen && (
             <div className="border-b border-line bg-sidebar px-4 py-3 lg:hidden">
               <div className="mb-2 text-[10px] font-medium uppercase tracking-wider text-faint">目录 · {units.length} 篇</div>
