@@ -277,6 +277,20 @@ button {
   }
 }
 
+/* ---------- 编辑器页头 ---------- */
+/* 让面包屑与正文、标题共用同一条内容栏 */
+.page-toolbar {
+  padding-left: 1rem;
+  padding-right: 1rem;
+}
+
+@media (min-width: 768px) {
+  .page-toolbar {
+    padding-left: max(2.5rem, calc((100% - 760px) / 2));
+    padding-right: 1.75rem;
+  }
+}
+
 /* ---------- 移动端 ---------- */
 @media (max-width: 767px) {
   html,

@@ -60,7 +60,7 @@ export function PageHeader({
 
   return (
     <div className="shrink-0 border-b border-line">
-      <div className="flex items-center gap-2 px-4 py-2 md:px-7">
+      <div className="page-toolbar flex items-center gap-2 py-2">
         <button
           type="button"
           className="rounded p-1 text-muted hover:bg-[#f2f0ec] md:hidden"
@@ -100,7 +100,7 @@ export function PageHeader({
       </div>
 
       {current && (
-        <div className="px-6 pb-4 pt-2 md:px-16">
+        <div className="px-6 pb-4 pt-2 md:px-10">
           <div className="mx-auto max-w-[760px]">
             <div className="mb-2 flex items-center gap-2 text-[11px] text-faint">
               <span className="rounded border border-line px-1.5 py-0.5">{TYPE_LABEL[current.type] ?? current.type}</span>
