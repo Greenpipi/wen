@@ -1,9 +1,15 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Anchor, FileText, Lightbulb, MapPin, Search, UserRound } from 'lucide-react';
 import { useWorkspace } from '@/features/workspace/WorkspaceContext';
 import { useAuth } from '@/features/auth/AuthContext';
-import { loadDocument } from '@/lib/db/repo';
+import { useVault } from '@/features/auth/VaultContext';
+import {
+  decryptDocumentTitles,
+  listDocumentRows,
+  listProjects,
+  loadDocument,
+} from '@/lib/db/repo';
 import {
   listCharacters,
   listForeshadows,
@@ -20,6 +26,12 @@ interface DocHit {
   id: string;
   title: string;
   snippet: string;
+}
+
+interface CrossGroup {
+  projectId: string;
+  projectTitle: string;
+  hits: DocHit[];
 }
 
 function stripHtml(html: string): string {
@@ -54,9 +66,13 @@ function Highlight({ text, query }: { text: string; query: string }) {
 export function SearchPage() {
   const { project, docs, key, ideasCryptoKey, selectDoc } = useWorkspace();
   const { ownerId } = useAuth();
+  const { mk, getProjectKey } = useVault();
   const navigate = useNavigate();
   const [query, setQuery] = useState('');
   const [docHits, setDocHits] = useState<DocHit[]>([]);
+  const [crossGroups, setCrossGroups] = useState<CrossGroup[]>([]);
+  const [crossBusy, setCrossBusy] = useState(false);
+  const crossCacheRef = useRef<Map<string, { id: string; title: string; plain: string }[]>>(new Map());
   const [characters, setCharacters] = useState<DecryptedCharacter[]>([]);
   const [locations, setLocations] = useState<DecryptedLocation[]>([]);
   const [foreshadows, setForeshadows] = useState<DecryptedForeshadow[]>([]);
@@ -119,6 +135,58 @@ export function SearchPage() {
     };
   }, [query, docs, key]);
 
+  // 跨作品检索：逐个作品解密标题与正文，在本机完成匹配
+  useEffect(() => {
+    let active = true;
+    const q = query.trim();
+    if (!mk || !q) {
+      setCrossGroups([]);
+      setCrossBusy(false);
+      return;
+    }
+    setCrossBusy(true);
+    const timer = window.setTimeout(async () => {
+      const all = await listProjects(mk, ownerId);
+      const lower = q.toLowerCase();
+      const groups: CrossGroup[] = [];
+      for (const proj of all) {
+        if (proj.id === project?.id) continue;
+        let plainDocs = crossCacheRef.current.get(proj.id);
+        if (!plainDocs) {
+          const projKey = await getProjectKey(proj.id);
+          const rows = (await listDocumentRows(proj.id)).filter((row) => row.type !== 'part');
+          const titles = await decryptDocumentTitles(projKey, rows.map((row) => row.id));
+          const loaded: { id: string; title: string; plain: string }[] = [];
+          for (const row of rows) {
+            const content = await loadDocument(projKey, row.id);
+            loaded.push({
+              id: row.id,
+              title: titles.get(row.id) || '未命名',
+              plain: stripHtml(content?.content ?? ''),
+            });
+          }
+          plainDocs = loaded;
+          crossCacheRef.current.set(proj.id, loaded);
+        }
+        const hits: DocHit[] = [];
+        for (const doc of plainDocs) {
+          if (!`${doc.title} ${doc.plain}`.toLowerCase().includes(lower)) continue;
+          hits.push({ id: doc.id, title: doc.title, snippet: makeSnippet(doc.plain, q) });
+          if (hits.length >= 20) break;
+        }
+        if (hits.length) groups.push({ projectId: proj.id, projectTitle: proj.title, hits });
+        if (groups.length >= 8) break;
+      }
+      if (!active) return;
+      setCrossGroups(groups);
+      setCrossBusy(false);
+    }, 350);
+    return () => {
+      active = false;
+      window.clearTimeout(timer);
+    };
+  }, [query, mk, ownerId, project?.id, getProjectKey]);
+
   const q = query.trim();
   const lower = q.toLowerCase();
   const charHits = useMemo(
@@ -138,18 +206,19 @@ export function SearchPage() {
     [ideas, q, lower],
   );
 
-  const total = docHits.length + charHits.length + locHits.length + fsHits.length + ideaHits.length;
+  const crossTotal = crossGroups.reduce((sum, group) => sum + group.hits.length, 0);
+  const total = docHits.length + charHits.length + locHits.length + fsHits.length + ideaHits.length + crossTotal;
 
   return (
     <div className="flex min-h-0 flex-1 flex-col bg-canvas">
-      <ModuleHeader title="搜索" subtitle={project ? `${project.title} · 本地解密后检索` : undefined} />
+      <ModuleHeader title="搜索" subtitle={project ? `${project.title} · 跨作品本地检索` : undefined} />
       <ModuleBody>
         <div className="relative">
           <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-faint" />
           <input
             autoFocus
             className="input h-11 pl-9 text-[14px]"
-            placeholder="搜索章节正文、人物、地点、伏笔、灵感…"
+            placeholder="搜索全部作品的正文、人物、地点、伏笔、灵感…"
             value={query}
             onChange={(event) => setQuery(event.target.value)}
           />
@@ -162,7 +231,9 @@ export function SearchPage() {
             hint="所有检索都在本机解密后进行，不会把关键词或正文发送到服务器。"
           />
         ) : total === 0 ? (
-          <div className="mt-8 text-center text-[12px] text-faint">没有找到与「{q}」相关的内容。</div>
+          <div className="mt-8 text-center text-[12px] text-faint">
+            {crossBusy ? '正在搜索其他作品…' : `没有找到与「${q}」相关的内容。`}
+          </div>
         ) : (
           <div className="mt-5 space-y-5">
             {docHits.length > 0 && (
@@ -274,6 +345,43 @@ export function SearchPage() {
                   ))}
                 </div>
               </section>
+            )}
+
+            {crossGroups.length > 0 && (
+              <section>
+                <h2 className="mb-2 text-[11px] font-medium uppercase tracking-wider text-faint">
+                  其他作品 · {crossTotal}
+                </h2>
+                <div className="space-y-3">
+                  {crossGroups.map((group) => (
+                    <div key={group.projectId}>
+                      <div className="mb-1 px-1 text-[11px] text-muted">{group.projectTitle}</div>
+                      <div className="space-y-1.5">
+                        {group.hits.map((hit) => (
+                          <button
+                            key={`${group.projectId}-${hit.id}`}
+                            type="button"
+                            onClick={() => navigate(`/p/${group.projectId}/d/${hit.id}`)}
+                            className="flex w-full items-start gap-2 rounded-md border border-line bg-white px-3 py-2 text-left hover:border-line-strong"
+                          >
+                            <FileText size={14} className="mt-0.5 shrink-0 text-[#8a8378]" />
+                            <span className="min-w-0">
+                              <span className="block text-[13px] text-ink">{hit.title}</span>
+                              <span className="mt-0.5 block text-[11px] leading-5 text-muted">
+                                <Highlight text={hit.snippet} query={q} />
+                              </span>
+                            </span>
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </section>
+            )}
+
+            {crossBusy && crossGroups.length === 0 && (
+              <p className="text-[11px] text-faint">正在搜索其他作品…</p>
             )}
           </div>
         )}
