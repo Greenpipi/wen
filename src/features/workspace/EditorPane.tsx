@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { EditorContent, useEditor } from '@tiptap/react';
 import StarterKit from '@tiptap/starter-kit';
 import Placeholder from '@tiptap/extension-placeholder';
@@ -27,6 +27,37 @@ import { createPageLinkExtension } from '@/features/workspace/pageLinkExtension'
 import { countWords, readingMinutes } from '@/lib/text/wordCount';
 import { ContinuousEditor } from '@/features/workspace/ContinuousEditor';
 import { SaveBadge } from '@/features/workspace/PageHeader';
+
+interface EditorAnchor {
+  scrollTop: number;
+  from: number;
+  to: number;
+}
+
+const ANCHOR_PREFIX = 'wen.editorAnchor.';
+
+/** 读取上次离开该文档时的滚动位置与光标位置，切回应用或刷新后可回到原位。 */
+function readStoredAnchor(id: string): EditorAnchor | null {
+  try {
+    const raw = localStorage.getItem(ANCHOR_PREFIX + id);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<EditorAnchor>;
+    if (typeof parsed.scrollTop !== 'number') return null;
+    const from = typeof parsed.from === 'number' ? parsed.from : 1;
+    const to = typeof parsed.to === 'number' ? parsed.to : from;
+    return { scrollTop: parsed.scrollTop, from, to };
+  } catch {
+    return null;
+  }
+}
+
+function storeAnchor(id: string, anchor: EditorAnchor): void {
+  try {
+    localStorage.setItem(ANCHOR_PREFIX + id, JSON.stringify(anchor));
+  } catch {
+    /* 隐私模式或存储已满时忽略 */
+  }
+}
 
 function ToolButton({
   active,
@@ -83,6 +114,11 @@ export function EditorPane() {
   draftRef.current = updateDraft;
   const annRef = useRef<DecryptedAnnotation[]>([]);
   const annotationExtension = useMemo(() => createAnnotationExtension(() => annRef.current), []);
+  const scrollRef = useRef<HTMLDivElement | null>(null);
+  const anchorRef = useRef<Map<string, EditorAnchor>>(new Map());
+  const lastStoreRef = useRef(0);
+  const currentIdRef = useRef<string | null>(null);
+  currentIdRef.current = current?.id ?? null;
 
   function flash(message: string) {
     setToast(message);
@@ -168,12 +204,113 @@ export function EditorPane() {
     },
   });
 
+  const readAnchor = useCallback((id: string): EditorAnchor | null => {
+    const cached = anchorRef.current.get(id);
+    if (cached) return cached;
+    const stored = readStoredAnchor(id);
+    if (stored) anchorRef.current.set(id, stored);
+    return stored;
+  }, []);
+
+  const persistAnchor = useCallback(
+    (id: string) => {
+      const el = scrollRef.current;
+      if (!el) return;
+      const selection = editor?.state.selection;
+      const anchor: EditorAnchor = {
+        scrollTop: el.scrollTop,
+        from: selection?.from ?? 1,
+        to: selection?.to ?? 1,
+      };
+      anchorRef.current.set(id, anchor);
+      storeAnchor(id, anchor);
+    },
+    [editor],
+  );
+
   useEffect(() => {
     if (!editor || !current) return;
+    const anchor = readAnchor(current.id);
     editor.commands.setContent(current.content || '', false);
-    editor.commands.focus('end');
+    if (anchor) {
+      // 回到上次离开时的光标与滚动位置，而不是每次都跳到末尾
+      const max = Math.max(1, editor.state.doc.content.size);
+      const from = Math.min(Math.max(1, anchor.from), max);
+      const to = Math.min(Math.max(from, anchor.to), max);
+      editor.commands.setTextSelection({ from, to });
+      editor.commands.focus();
+      window.requestAnimationFrame(() => {
+        if (scrollRef.current) scrollRef.current.scrollTop = anchor.scrollTop;
+      });
+    } else {
+      editor.commands.focus('end');
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [current?.id, docRevision, editor]);
+
+  // 滚动时记录位置（节流写盘），切后台或换文档时再补写一次
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (!el || !current) return;
+    let frame = 0;
+    const onScroll = () => {
+      if (frame) return;
+      frame = window.requestAnimationFrame(() => {
+        frame = 0;
+        const id = currentIdRef.current;
+        if (!id) return;
+        const prev = anchorRef.current.get(id);
+        const anchor: EditorAnchor = {
+          scrollTop: el.scrollTop,
+          from: prev?.from ?? 1,
+          to: prev?.to ?? 1,
+        };
+        anchorRef.current.set(id, anchor);
+        // 兜底节流写盘：进程被系统直接回收、来不及触发 pagehide 时也能恢复
+        if (Date.now() - lastStoreRef.current > 800) {
+          lastStoreRef.current = Date.now();
+          storeAnchor(id, anchor);
+        }
+      });
+    };
+    el.addEventListener('scroll', onScroll, { passive: true });
+    return () => {
+      el.removeEventListener('scroll', onScroll);
+      if (frame) window.cancelAnimationFrame(frame);
+    };
+  }, [current?.id]);
+
+  // 应用/网页切走时保存，切回来或从缓存恢复时滚回原来的位置
+  useEffect(() => {
+    const save = () => {
+      const id = currentIdRef.current;
+      if (id) persistAnchor(id);
+    };
+    const restore = () => {
+      const id = currentIdRef.current;
+      const el = scrollRef.current;
+      if (!id || !el) return;
+      const anchor = readAnchor(id);
+      if (!anchor) return;
+      window.requestAnimationFrame(() => {
+        if (scrollRef.current) scrollRef.current.scrollTop = anchor.scrollTop;
+      });
+    };
+    const onVisibility = () => {
+      if (document.visibilityState === 'hidden') save();
+      else restore();
+    };
+    window.addEventListener('pagehide', save);
+    window.addEventListener('pageshow', restore);
+    document.addEventListener('visibilitychange', onVisibility);
+    const id = current?.id;
+    return () => {
+      if (id) persistAnchor(id);
+      window.removeEventListener('pagehide', save);
+      window.removeEventListener('pageshow', restore);
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
+  }, [current?.id, persistAnchor, readAnchor]);
 
   // 加载当前文档的注释并刷新内联标记
   useEffect(() => {
@@ -341,7 +478,7 @@ export function EditorPane() {
         <ContinuousEditor rootDoc={current} />
       ) : (
       <div className="flex min-h-0 flex-1">
-        <div className="min-h-0 flex-1 overflow-y-auto">
+        <div ref={scrollRef} className="min-h-0 flex-1 overflow-y-auto">
           <div
             className="wen-editor mx-auto max-w-[760px] px-6 pb-40 pt-7 md:px-10"
             onClick={(event) => {
