@@ -16,7 +16,7 @@ export default defineConfig({
       apply: 'build',
       transformIndexHtml(html) {
         const csp =
-          "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; " +
+          "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; " +
           "img-src 'self' data: blob: https://*.supabase.co; font-src 'self' data:; " +
           "connect-src 'self' https://*.supabase.co wss://*.supabase.co; " +
           "object-src 'none'; base-uri 'self'";
