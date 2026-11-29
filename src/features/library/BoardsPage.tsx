@@ -281,6 +281,14 @@ export function BoardsPage() {
 
   async function removeBoard(id: string) {
     if (!window.confirm('删除这张画板？')) return;
+    if (boardIdRef.current === id) {
+      if (timer.current) {
+        window.clearTimeout(timer.current);
+        timer.current = null;
+      }
+      dirtyRef.current = false;
+      sceneRef.current = null;
+    }
     await deleteBoard(id);
     setList((prev) => {
       const next = prev.filter((row) => row.id !== id);

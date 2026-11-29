@@ -218,15 +218,34 @@ export function CharactersPage() {
 
   function scheduleSave() {
     if (timer.current) window.clearTimeout(timer.current);
-    timer.current = window.setTimeout(async () => {
-      const current = draftRef.current;
-      const id = selectedRef.current;
-      if (!key || !current || !id) return;
-      await updateCharacter(key, id, current);
-      setList((prev) => prev.map((row) => (row.id === id ? { ...row, name: current.name, profile: current.profile } : row)));
-      markSyncing();
+    timer.current = window.setTimeout(() => {
+      timer.current = null;
+      void flushProfile();
     }, 500);
   }
+
+  // 切换角色或离开页面前，把还在防抖窗口里的修改立即保存
+  async function flushProfile() {
+    if (timer.current) {
+      window.clearTimeout(timer.current);
+      timer.current = null;
+    }
+    const current = draftRef.current;
+    const id = selectedRef.current;
+    if (!key || !current || !id) return;
+    await updateCharacter(key, id, current);
+    setList((prev) => prev.map((row) => (row.id === id ? { ...row, name: current.name, profile: current.profile } : row)));
+    markSyncing();
+  }
+
+  const flushRef = useRef(flushProfile);
+  flushRef.current = flushProfile;
+
+  useEffect(() => {
+    return () => {
+      void flushRef.current();
+    };
+  }, []);
 
   function patchProfile(patch: Partial<CharacterProfile>) {
     setDraft((prev) => (prev ? { ...prev, profile: { ...prev.profile, ...patch } } : prev));
@@ -283,6 +302,7 @@ export function CharactersPage() {
 
   async function addCharacter() {
     if (!key || !project) return;
+    await flushProfile();
     const created = await createCharacter(key, {
       projectId: project.id,
       ownerId,
@@ -296,6 +316,13 @@ export function CharactersPage() {
 
   async function removeCharacter(id: string) {
     if (!window.confirm('删除这个角色？')) return;
+    if (selectedRef.current === id) {
+      if (timer.current) {
+        window.clearTimeout(timer.current);
+        timer.current = null;
+      }
+      draftRef.current = null;
+    }
     await deleteCharacter(id);
     setList((prev) => {
       const next = prev.filter((row) => row.id !== id);
@@ -346,6 +373,7 @@ export function CharactersPage() {
                 <tr
                   key={item.id}
                   onClick={() => {
+                    if (item.id !== selectedId) void flushProfile();
                     setSelectedId(item.id);
                     setView('list');
                   }}
@@ -372,7 +400,11 @@ export function CharactersPage() {
             <button
               key={item.id}
               type="button"
-              onClick={() => setSelectedId(item.id)}
+              onClick={() => {
+                if (item.id === selectedId) return;
+                void flushProfile();
+                setSelectedId(item.id);
+              }}
               className={clsx(
                 'flex w-full items-center gap-2 rounded-md px-2.5 py-2 text-left text-[13px] transition-colors',
                 selectedId === item.id ? 'bg-[#ece9e3] font-medium text-ink' : 'text-muted hover:bg-[#f2f0ec]',

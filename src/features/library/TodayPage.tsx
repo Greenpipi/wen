@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import clsx from 'clsx';
 import { ArrowRight, BookOpen, Check, Lightbulb, ListChecks, Target, Trash2, Wrench, Anchor } from 'lucide-react';
 import { useWorkspace } from '@/features/workspace/WorkspaceContext';
@@ -54,6 +55,7 @@ function streakOf(logs: LocalWritingLog[]): number {
 export function TodayPage() {
   const { project, docs, key, ideasCryptoKey, totalWords, selectDoc, markSyncing } = useWorkspace();
   const { ownerId } = useAuth();
+  const navigate = useNavigate();
   const [plan, setPlan] = useState<DecryptedPlan | null>(null);
   const [logs, setLogs] = useState<LocalWritingLog[]>([]);
   const [todayWords, setTodayWords] = useState(0);
@@ -379,16 +381,20 @@ export function TodayPage() {
             <div className="mt-3 space-y-1.5">
               <button
                 type="button"
-                onClick={() => selectDoc(docs.find((doc) => doc.type === 'scene')?.id ?? '')}
+                onClick={() => project && navigate(`/p/${project.id}/x/patches`)}
                 className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-[12px] text-muted hover:bg-[#f2f0ec]"
               >
                 <Wrench size={13} className="text-[#8a8378]" /> 处理补丁
                 <span className="ml-auto text-faint">{patchCount}</span>
               </button>
-              <div className="flex items-center gap-2 rounded-md px-2 py-1.5 text-[12px] text-muted">
+              <button
+                type="button"
+                onClick={() => project && navigate(`/p/${project.id}/x/foreshadows`)}
+                className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-[12px] text-muted hover:bg-[#f2f0ec]"
+              >
                 <Anchor size={13} className="text-[#8a8378]" /> 待回收伏笔
                 <span className="ml-auto text-faint">{foreshadowCount}</span>
-              </div>
+              </button>
             </div>
           </div>
 

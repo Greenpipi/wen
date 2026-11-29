@@ -49,10 +49,11 @@ function Slider({
   );
 }
 
-export function SettingsPopover() {
+export function SettingsPopover({ variant = 'header' }: { variant?: 'header' | 'sidebar' }) {
   const { settings, update, reset } = useWritingSettings();
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement | null>(null);
+  const isSidebar = variant === 'sidebar';
 
   useEffect(() => {
     if (!open) return;
@@ -65,18 +66,36 @@ export function SettingsPopover() {
 
   return (
     <div className="relative" ref={ref}>
-      <button
-        type="button"
-        title="排版设置"
-        className="flex h-7 items-center gap-1 rounded px-1.5 text-[11px] text-muted hover:bg-[#f2f0ec]"
-        onClick={() => setOpen((value) => !value)}
-      >
-        <Type size={14} />
-        <span className="hidden sm:inline">Aa</span>
-      </button>
+      {isSidebar ? (
+        <button
+          type="button"
+          className="binder-row w-full text-left text-muted"
+          data-active={open}
+          onClick={() => setOpen((value) => !value)}
+        >
+          <span className="w-4" />
+          <Type size={14} className="shrink-0 text-[#8a8378]" />
+          <span className="flex-1">排版设置</span>
+        </button>
+      ) : (
+        <button
+          type="button"
+          title="排版设置"
+          className="flex h-7 items-center gap-1 rounded px-1.5 text-[11px] text-muted hover:bg-[#f2f0ec]"
+          onClick={() => setOpen((value) => !value)}
+        >
+          <Type size={14} />
+          <span className="hidden sm:inline">Aa</span>
+        </button>
+      )}
 
       {open && (
-        <div className="wen-fade absolute right-0 top-9 z-50 w-[248px] rounded-lg border border-line bg-surface p-3 shadow-[0_12px_32px_rgba(30,25,20,0.16)]">
+        <div
+          className={clsx(
+            'wen-fade absolute z-50 w-[248px] rounded-lg border border-line bg-surface p-3 shadow-[0_12px_32px_rgba(30,25,20,0.16)]',
+            isSidebar ? 'bottom-full left-0 mb-1' : 'right-0 top-9',
+          )}
+        >
           <div className="mb-3 flex items-center justify-between">
             <span className="text-[12px] font-medium text-ink">排版</span>
             <div className="flex items-center gap-1">

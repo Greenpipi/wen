@@ -2,9 +2,11 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   Anchor,
+  BookOpen,
   Download,
   FileText,
   Lightbulb,
+  ListChecks,
   MapPin,
   PenTool,
   Plus,
@@ -63,6 +65,8 @@ export function CommandPalette() {
       { key: 'patches', label: '补丁', icon: <Wrench size={14} /> },
       { key: 'inspirations', label: '灵感', icon: <Lightbulb size={14} /> },
       { key: 'boards', label: '画板', icon: <PenTool size={14} /> },
+      { key: 'extras', label: '番外', icon: <BookOpen size={14} /> },
+      { key: 'checks', label: '体检', icon: <ListChecks size={14} /> },
       { key: 'io', label: '导入导出', icon: <Download size={14} /> },
     ];
     const list: Command[] = modules.map((item) => ({

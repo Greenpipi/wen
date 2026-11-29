@@ -47,15 +47,34 @@ export function LocationsPage() {
 
   function scheduleSave() {
     if (timer.current) window.clearTimeout(timer.current);
-    timer.current = window.setTimeout(async () => {
-      const current = draftRef.current;
-      const id = selectedRef.current;
-      if (!key || !current || !id) return;
-      await updateLocation(key, id, current);
-      setList((prev) => prev.map((row) => (row.id === id ? { ...row, name: current.name, profile: current.profile } : row)));
-      markSyncing();
+    timer.current = window.setTimeout(() => {
+      timer.current = null;
+      void flushLocation();
     }, 500);
   }
+
+  // 切换地点或离开页面前，把还在防抖窗口里的修改立即保存
+  async function flushLocation() {
+    if (timer.current) {
+      window.clearTimeout(timer.current);
+      timer.current = null;
+    }
+    const current = draftRef.current;
+    const id = selectedRef.current;
+    if (!key || !current || !id) return;
+    await updateLocation(key, id, current);
+    setList((prev) => prev.map((row) => (row.id === id ? { ...row, name: current.name, profile: current.profile } : row)));
+    markSyncing();
+  }
+
+  const flushRef = useRef(flushLocation);
+  flushRef.current = flushLocation;
+
+  useEffect(() => {
+    return () => {
+      void flushRef.current();
+    };
+  }, []);
 
   function patch(patchValue: Partial<LocationProfile>) {
     setDraft((prev) => (prev ? { ...prev, profile: { ...prev.profile, ...patchValue } } : prev));
@@ -69,6 +88,7 @@ export function LocationsPage() {
 
   async function addLocation() {
     if (!key || !project) return;
+    await flushLocation();
     const created = await createLocation(key, {
       projectId: project.id,
       ownerId,
@@ -82,6 +102,13 @@ export function LocationsPage() {
 
   async function removeLocation(id: string) {
     if (!window.confirm('删除这个地点？')) return;
+    if (selectedRef.current === id) {
+      if (timer.current) {
+        window.clearTimeout(timer.current);
+        timer.current = null;
+      }
+      draftRef.current = null;
+    }
     await deleteLocation(id);
     setList((prev) => {
       const next = prev.filter((row) => row.id !== id);
@@ -151,6 +178,7 @@ export function LocationsPage() {
                   <tr
                     key={item.id}
                     onClick={() => {
+                      if (item.id !== selectedId) void flushLocation();
                       setSelectedId(item.id);
                       setView('list');
                     }}
@@ -172,7 +200,11 @@ export function LocationsPage() {
                 <button
                   key={item.id}
                   type="button"
-                  onClick={() => setSelectedId(item.id)}
+                  onClick={() => {
+                    if (item.id === selectedId) return;
+                    void flushLocation();
+                    setSelectedId(item.id);
+                  }}
                   className={clsx(
                     'flex w-full items-center gap-2 rounded-md px-2.5 py-2 text-left text-[13px] transition-colors',
                     selectedId === item.id ? 'bg-[#ece9e3] font-medium text-ink' : 'text-muted hover:bg-[#f2f0ec]',

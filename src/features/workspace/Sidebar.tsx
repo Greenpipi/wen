@@ -18,7 +18,6 @@ import {
   Pencil,
   Plus,
   Search,
-  Settings,
   Sun,
   Trash2,
   Users,
@@ -32,6 +31,7 @@ import { useVault } from '@/features/auth/VaultContext';
 import { createProject } from '@/lib/db/repo';
 import type { DecryptedDocument } from '@/lib/db/repo';
 import { schedulePush } from '@/lib/sync';
+import { SettingsPopover } from '@/features/settings/SettingsPopover';
 
 interface SidebarProps {
   mobileOpen: boolean;
@@ -68,11 +68,9 @@ export function Sidebar({ mobileOpen, onClose }: SidebarProps) {
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editValue, setEditValue] = useState('');
-  const [hint, setHint] = useState<string | null>(null);
   const [switcherOpen, setSwitcherOpen] = useState(false);
   const [newProject, setNewProject] = useState(false);
   const [projectTitle, setProjectTitle] = useState('');
-  const hintTimer = useRef<number | null>(null);
   const switcherRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
@@ -106,12 +104,6 @@ export function Sidebar({ mobileOpen, onClose }: SidebarProps) {
     for (const list of map.values()) list.sort((a, b) => a.sortOrder - b.sortOrder);
     return map;
   }, [docs]);
-
-  function showHint(label: string) {
-    setHint(`${label}将在后续版本开放`);
-    if (hintTimer.current) window.clearTimeout(hintTimer.current);
-    hintTimer.current = window.setTimeout(() => setHint(null), 2200);
-  }
 
   function startRename(doc: DecryptedDocument) {
     setEditingId(doc.id);
@@ -366,15 +358,10 @@ export function Sidebar({ mobileOpen, onClose }: SidebarProps) {
               <span className="flex-1">{label}</span>
             </button>
           ))}
-          <button type="button" className="binder-row text-muted" onClick={() => showHint('设置')}>
-            <span className="w-4" />
-            <Settings size={14} className="shrink-0 text-[#8a8378]" />
-            <span className="flex-1">设置</span>
-          </button>
         </div>
 
         <div className="mt-auto px-3 pb-3 pt-3">
-          {hint && <div className="mb-2 rounded-md bg-white px-2 py-1.5 text-[11px] text-muted shadow-sm">{hint}</div>}
+          <SettingsPopover variant="sidebar" />
           <div className="flex items-center gap-2 rounded-md px-1 py-1 text-[11px] text-muted">
             <span className={clsx('h-1.5 w-1.5 rounded-full', session ? 'bg-[#5c9a78]' : 'bg-[#c2a45a]')} />
             <span className="min-w-0 flex-1 truncate">

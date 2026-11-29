@@ -3,22 +3,42 @@ import { EditorContent, useEditor } from '@tiptap/react';
 import StarterKit from '@tiptap/starter-kit';
 import Placeholder from '@tiptap/extension-placeholder';
 import { useWorkspace } from '@/features/workspace/WorkspaceContext';
+import { useAuth } from '@/features/auth/AuthContext';
 import { loadDocument, saveDocumentContent, type DocMeta } from '@/lib/db/repo';
+import { recordWritingLog } from '@/lib/db/library';
 import { countWords } from '@/lib/text/wordCount';
 import type { DecryptedDocument } from '@/lib/db/repo';
 
 function SceneBlock({
   doc,
   cryptoKey,
+  ownerId,
   onSaved,
 }: {
   doc: DecryptedDocument;
   cryptoKey: CryptoKey | null;
+  ownerId: string;
   onSaved: () => void;
 }) {
   const [words, setWords] = useState(doc.wordCount);
   const metaRef = useRef<DocMeta>({});
   const saveTimer = useRef<number | null>(null);
+  const latestRef = useRef<string | null>(null);
+  const savedContentRef = useRef<string | null>(null);
+  const savedWordsRef = useRef(doc.wordCount);
+
+  async function persist(html: string) {
+    if (!cryptoKey) return;
+    await saveDocumentContent(cryptoKey, { id: doc.id, content: html, meta: metaRef.current });
+    savedContentRef.current = html;
+    const nextWords = countWords(html);
+    const delta = nextWords - savedWordsRef.current;
+    savedWordsRef.current = nextWords;
+    if (delta !== 0) {
+      await recordWritingLog(doc.projectId, ownerId, delta, nextWords);
+    }
+    onSaved();
+  }
 
   const editor = useEditor({
     extensions: [
@@ -28,12 +48,11 @@ function SceneBlock({
     editorProps: { attributes: { class: 'tiptap' } },
     onUpdate: ({ editor: instance }) => {
       const html = instance.getHTML();
+      latestRef.current = html;
       setWords(countWords(html));
       if (saveTimer.current) window.clearTimeout(saveTimer.current);
-      saveTimer.current = window.setTimeout(async () => {
-        if (!cryptoKey) return;
-        await saveDocumentContent(cryptoKey, { id: doc.id, content: html, meta: metaRef.current });
-        onSaved();
+      saveTimer.current = window.setTimeout(() => {
+        void persist(html);
       }, 700);
     },
   });
@@ -45,11 +64,18 @@ function SceneBlock({
       const loaded = await loadDocument(cryptoKey, doc.id);
       if (!active || !loaded) return;
       metaRef.current = loaded.meta;
+      savedContentRef.current = loaded.content;
+      savedWordsRef.current = loaded.wordCount;
       editor.commands.setContent(loaded.content || '', false);
     })();
     return () => {
       active = false;
       if (saveTimer.current) window.clearTimeout(saveTimer.current);
+      // 离开连写页时把最后一段未落盘的修改补存一次
+      const pending = latestRef.current;
+      if (pending !== null && cryptoKey && pending !== savedContentRef.current) {
+        void saveDocumentContent(cryptoKey, { id: doc.id, content: pending, meta: metaRef.current }).then(onSaved);
+      }
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [editor, cryptoKey, doc.id]);
@@ -69,6 +95,7 @@ function SceneBlock({
 
 export function ContinuousEditor({ rootDoc }: { rootDoc: DecryptedDocument }) {
   const { docs, key, markSyncing } = useWorkspace();
+  const { ownerId } = useAuth();
 
   const scenes = useMemo(() => {
     const children = new Map<string | null, DecryptedDocument[]>();
@@ -104,7 +131,7 @@ export function ContinuousEditor({ rootDoc }: { rootDoc: DecryptedDocument }) {
           连写中 · {scenes.length} 个场景 · 每段自动保存
         </div>
         {scenes.map((scene) => (
-          <SceneBlock key={scene.id} doc={scene} cryptoKey={key} onSaved={markSyncing} />
+          <SceneBlock key={scene.id} doc={scene} cryptoKey={key} ownerId={ownerId} onSaved={markSyncing} />
         ))}
       </div>
     </div>

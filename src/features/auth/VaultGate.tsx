@@ -51,7 +51,7 @@ export function VaultSetup() {
     <VaultFrame>
       <h1 className="text-[21px] font-semibold">设置你的写作口令</h1>
       <p className="mt-1.5 text-[13px] leading-6 text-muted">
-        口令只用于在本机派生密钥，永远不上传。每次打开或刷新页面都需要重新输入。
+        口令只用于在本机派生密钥，永远不上传。解锁后本机会记住密钥 30 天，可随时从侧栏锁定。
       </p>
       {localMode && (
         <div className="mt-4 rounded-md border border-line bg-white px-3 py-2 text-[12px] text-muted">
@@ -150,7 +150,7 @@ export function VaultUnlock() {
     <VaultFrame>
       <h1 className="text-[21px] font-semibold">{recovery ? '用恢复码解锁' : '输入写作口令'}</h1>
       <p className="mt-1.5 text-[13px] leading-6 text-muted">
-        {recovery ? '恢复码只在创建保险库时显示一次。' : '密钥只存在内存中，刷新页面后需要重新解锁。'}
+        {recovery ? '恢复码只在创建保险库时显示一次。' : '解锁后本机会记住密钥 30 天；主动锁定或退出登录会立即清除。'}
       </p>
 
       <form onSubmit={onSubmit} className="mt-6 space-y-4">

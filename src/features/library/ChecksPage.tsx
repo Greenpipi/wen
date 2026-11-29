@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { AlertTriangle, CheckCircle2, ClipboardList, ListTree } from 'lucide-react';
 import clsx from 'clsx';
 import { useWorkspace } from '@/features/workspace/WorkspaceContext';
@@ -20,6 +21,7 @@ interface OutlineRow {
 
 export function ChecksPage() {
   const { project, docs, key, selectDoc } = useWorkspace();
+  const navigate = useNavigate();
   const [rows, setRows] = useState<OutlineRow[]>([]);
   const [openPatches, setOpenPatches] = useState(0);
   const [plantedForeshadows, setPlantedForeshadows] = useState(0);
@@ -115,21 +117,27 @@ export function ChecksPage() {
             </p>
           ) : (
             <div className="space-y-1">
-              {issues.map((issue) => (
-                <button
-                  key={issue.id}
-                  type="button"
-                  disabled={!issue.docId}
-                  onClick={() => issue.docId && selectDoc(issue.docId)}
-                  className={clsx(
-                    'flex w-full items-center gap-2 rounded-md border border-line bg-[#fbfaf8] px-2.5 py-1.5 text-left text-[12px]',
-                    issue.docId && 'hover:border-line-strong',
-                  )}
-                >
-                  <span className={clsx('h-1.5 w-1.5 rounded-full', issue.level === 'error' ? 'bg-danger' : 'bg-[#c2a45a]')} />
-                  <span className="min-w-0 flex-1 truncate text-muted">{issue.text}</span>
-                </button>
-              ))}
+              {issues.map((issue) => {
+                const section = issue.id === 'patches' ? 'patches' : issue.id === 'foreshadow' ? 'foreshadows' : null;
+                return (
+                  <button
+                    key={issue.id}
+                    type="button"
+                    disabled={!issue.docId && !section}
+                    onClick={() => {
+                      if (issue.docId) selectDoc(issue.docId);
+                      else if (section && project) navigate(`/p/${project.id}/x/${section}`);
+                    }}
+                    className={clsx(
+                      'flex w-full items-center gap-2 rounded-md border border-line bg-[#fbfaf8] px-2.5 py-1.5 text-left text-[12px]',
+                      (issue.docId || section) && 'hover:border-line-strong',
+                    )}
+                  >
+                    <span className={clsx('h-1.5 w-1.5 rounded-full', issue.level === 'error' ? 'bg-danger' : 'bg-[#c2a45a]')} />
+                    <span className="min-w-0 flex-1 truncate text-muted">{issue.text}</span>
+                  </button>
+                );
+              })}
             </div>
           )}
         </section>

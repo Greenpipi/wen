@@ -93,6 +93,7 @@ export function WorkspaceProvider({
   const docIdRef = useRef<string | null>(null);
   const timerRef = useRef<number | null>(null);
   const savedWordsRef = useRef(0);
+  const savedSignatureRef = useRef<string | null>(null);
   const navigateRef = useRef(navigate);
   navigateRef.current = navigate;
 
@@ -101,13 +102,19 @@ export function WorkspaceProvider({
     const id = docIdRef.current;
     const draft = draftRef.current;
     if (!projKey || !id || !draft) return;
+    const signature = `${id}:${draft.content}:${JSON.stringify(draft.meta)}`;
+    if (signature === savedSignatureRef.current) {
+      setSaveState((prev) => (prev === 'saving' ? (hasCloud ? 'synced' : 'saved') : prev));
+      return;
+    }
     setSaveState('saving');
     try {
       const result = await saveDocumentContent(projKey, { id, content: draft.content, meta: draft.meta });
+      savedSignatureRef.current = signature;
       const delta = result.wordCount - savedWordsRef.current;
       savedWordsRef.current = result.wordCount;
-      if (delta !== 0 && ownerId !== 'local') {
-        await recordWritingLog(projectId, ownerId, delta, 0);
+      if (delta !== 0) {
+        await recordWritingLog(projectId, ownerId, delta, result.wordCount);
       }
       setCurrent((prev) =>
         prev && prev.id === id
@@ -126,6 +133,9 @@ export function WorkspaceProvider({
       setSaveState('error');
     }
   }, [ownerId, hasCloud, projectId]);
+
+  const flushRef = useRef(flush);
+  flushRef.current = flush;
 
   const scheduleSave = useCallback(() => {
     if (timerRef.current) window.clearTimeout(timerRef.current);
@@ -210,23 +220,43 @@ export function WorkspaceProvider({
     };
   }, [projectId, ownerId, hasCloud, mk, getProjectKey]);
 
-  // 选中文档
+  // 选中文档：切换前先把上一份草稿落盘，避免未到防抖间隔的修改丢失
   useEffect(() => {
     let active = true;
+    const previousId = docIdRef.current;
+    const flushPrevious = async () => {
+      if (previousId && previousId !== docId) {
+        if (timerRef.current) {
+          window.clearTimeout(timerRef.current);
+          timerRef.current = null;
+        }
+        await flushRef.current();
+      }
+    };
+
     if (!docId) {
-      setCurrent(null);
-      docIdRef.current = null;
-      draftRef.current = null;
-      return;
+      void flushPrevious().then(() => {
+        if (!active) return;
+        setCurrent(null);
+        docIdRef.current = null;
+        draftRef.current = null;
+        savedSignatureRef.current = null;
+      });
+      return () => {
+        active = false;
+      };
     }
     const projKey = keyRef.current;
     if (!projKey) return;
     (async () => {
+      await flushPrevious();
+      if (!active) return;
       const loaded = await loadDocument(projKey, docId);
       if (!active || !loaded) return;
       setCurrent(loaded);
       docIdRef.current = loaded.id;
       draftRef.current = { content: loaded.content, meta: loaded.meta };
+      savedSignatureRef.current = `${loaded.id}:${loaded.content}:${JSON.stringify(loaded.meta)}`;
       savedWordsRef.current = loaded.wordCount;
       setLastSavedAt(loaded.updatedAt);
     })();
@@ -242,10 +272,24 @@ export function WorkspaceProvider({
     navigateRef.current(`/p/${projectId}/d/${first.id}`, { replace: true });
   }, [enableAutoSelect, loading, docId, docs, projectId]);
 
-  // 离开前落盘
+  // 离开页面、刷新或切到后台前落盘，避免丢失未到防抖间隔的修改
   useEffect(() => {
+    const flushNow = () => {
+      if (timerRef.current) {
+        window.clearTimeout(timerRef.current);
+        timerRef.current = null;
+      }
+      void flushRef.current();
+    };
+    const onVisibility = () => {
+      if (document.visibilityState === 'hidden') flushNow();
+    };
+    window.addEventListener('pagehide', flushNow);
+    document.addEventListener('visibilitychange', onVisibility);
     return () => {
-      if (timerRef.current) window.clearTimeout(timerRef.current);
+      window.removeEventListener('pagehide', flushNow);
+      document.removeEventListener('visibilitychange', onVisibility);
+      flushNow();
     };
   }, []);
 
@@ -294,6 +338,14 @@ export function WorkspaceProvider({
 
   const removeDoc = useCallback(
     async (id: string) => {
+      if (docIdRef.current === id) {
+        if (timerRef.current) {
+          window.clearTimeout(timerRef.current);
+          timerRef.current = null;
+        }
+        draftRef.current = null;
+        savedSignatureRef.current = null;
+      }
       await softDeleteDocument(id);
       await reloadDocs();
       if (hasCloud) schedulePush(ownerId);

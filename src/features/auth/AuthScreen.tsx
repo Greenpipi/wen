@@ -153,7 +153,7 @@ export function AuthScreen() {
             先在本机试用（不同步）
           </button>
           <p className="mt-2.5 text-center text-[11px] leading-5 text-faint">
-            本地试用仍会加密，数据只存在此浏览器。之后可在设置中登录并同步。
+            本地试用仍会加密，数据只存在此浏览器。之后可从侧栏菜单登录并同步。
           </p>
         </div>
       </main>
