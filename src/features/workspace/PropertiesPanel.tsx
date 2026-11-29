@@ -1,10 +1,11 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { format } from 'date-fns';
 import { Lock, Wrench, Anchor } from 'lucide-react';
 import { useWorkspace } from '@/features/workspace/WorkspaceContext';
+import { useAuth } from '@/features/auth/AuthContext';
 import { listAnnotationsForDocument, listCharacters, listForeshadows, listLocations, type DecryptedCharacter, type DecryptedLocation } from '@/lib/db/library';
 import type { DocMeta } from '@/lib/db/repo';
-import { loadDocument } from '@/lib/db/repo';
+import { createDocument, loadDocument } from '@/lib/db/repo';
 import { InspirationsPanel } from '@/features/workspace/InspirationsPanel';
 
 const STATUS_OPTIONS: { value: string; label: string }[] = [
@@ -34,12 +35,13 @@ function Field({ label, children }: { label: string; children: React.ReactNode }
 }
 
 export function PropertiesPanel() {
-  const { current, updateDraft, key, project, docs, selectDoc } = useWorkspace();
+  const { current, updateDraft, key, project, docs, selectDoc, reloadDocs, markSyncing } = useWorkspace();
+  const { ownerId } = useAuth();
   const [patchCount, setPatchCount] = useState(0);
   const [foreshadowCount, setForeshadowCount] = useState(0);
   const [characters, setCharacters] = useState<DecryptedCharacter[]>([]);
   const [locations, setLocations] = useState<DecryptedLocation[]>([]);
-  const [backlinks, setBacklinks] = useState<{ id: string; title: string }[]>([]);
+  const [backlinks, setBacklinks] = useState<{ id: string; title: string; excerpt: string }[]>([]);
   const [backlinksLoading, setBacklinksLoading] = useState(false);
 
   useEffect(() => {
@@ -69,12 +71,16 @@ export function PropertiesPanel() {
     setBacklinksLoading(true);
     (async () => {
       const needle = `[[${current.title.trim()}]]`;
-      const found: { id: string; title: string }[] = [];
+      const found: { id: string; title: string; excerpt: string }[] = [];
       for (const doc of docs) {
         if (doc.id === current.id) continue;
         const loaded = await loadDocument(key, doc.id);
-        const text = (loaded?.content ?? '').replace(/<[^>]+>/g, ' ');
-        if (text.includes(needle)) found.push({ id: doc.id, title: doc.title });
+        const text = (loaded?.content ?? '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+        const index = text.indexOf(needle);
+        if (index >= 0) {
+          const excerpt = text.slice(Math.max(0, index - 24), index + needle.length + 24);
+          found.push({ id: doc.id, title: doc.title, excerpt: `…${excerpt}…` });
+        }
       }
       if (!active) return;
       setBacklinks(found);
@@ -84,6 +90,42 @@ export function PropertiesPanel() {
       active = false;
     };
   }, [key, current?.id, current?.title, docs]);
+
+  // 当前文档的出链：正文里出现的 [[标题]]
+  const outgoing = useMemo(() => {
+    const text = (current?.content ?? '').replace(/<[^>]+>/g, ' ');
+    const titles = new Set<string>();
+    for (const match of text.matchAll(/\[\[([^\]\n]+)\]\]/g)) {
+      const title = match[1].trim();
+      if (title) titles.add(title);
+    }
+    return [...titles].map((title) => ({
+      title,
+      doc: docs.find((doc) => doc.title.trim() === title) ?? null,
+    }));
+  }, [current?.content, docs]);
+
+  async function createLinkedPage(title: string) {
+    if (!key || !project) return;
+    const existing = docs.find((doc) => doc.title.trim() === title);
+    if (existing) {
+      selectDoc(existing.id);
+      return;
+    }
+    if (!window.confirm(`还没有「${title}」这个页面，新建一个场景？`)) return;
+    const siblings = docs.filter((doc) => doc.parentId === null);
+    const sortOrder = siblings.length ? Math.max(...siblings.map((doc) => doc.sortOrder)) + 1 : 0;
+    await createDocument(key, {
+      projectId: project.id,
+      ownerId,
+      parentId: null,
+      type: 'scene',
+      title,
+      sortOrder,
+    });
+    await reloadDocs();
+    markSyncing();
+  }
 
   if (!current) {
     return (
@@ -268,6 +310,39 @@ export function PropertiesPanel() {
         <InspirationsPanel />
 
         <div className="mt-5 border-t border-line pt-4">
+          <div className="field-label">出链{outgoing.length ? ` · ${outgoing.length}` : ''}</div>
+          {outgoing.length ? (
+            <div className="space-y-1">
+              {outgoing.map((item) =>
+                item.doc ? (
+                  <button
+                    key={item.title}
+                    type="button"
+                    onClick={() => selectDoc(item.doc!.id)}
+                    className="flex w-full items-center gap-1.5 rounded-md border border-line bg-white px-2 py-1.5 text-left text-[11px] text-muted hover:border-line-strong"
+                  >
+                    <span className="truncate">{item.title}</span>
+                  </button>
+                ) : (
+                  <button
+                    key={item.title}
+                    type="button"
+                    onClick={() => void createLinkedPage(item.title)}
+                    className="flex w-full items-center gap-1.5 rounded-md border border-dashed border-[#d8b6b0] bg-white px-2 py-1.5 text-left text-[11px] text-danger hover:border-danger"
+                    title="点击新建这个页面"
+                  >
+                    <span className="min-w-0 flex-1 truncate">{item.title}</span>
+                    <span className="shrink-0 text-[10px]">未创建</span>
+                  </button>
+                ),
+              )}
+            </div>
+          ) : (
+            <p className="text-[10px] leading-4 text-faint">正文里用 [[标题]] 可以链接到其他页面。</p>
+          )}
+        </div>
+
+        <div className="mt-5 border-t border-line pt-4">
           <div className="field-label">反向链接{backlinks.length ? ` · ${backlinks.length}` : ''}</div>
           {backlinksLoading ? (
             <p className="text-[10px] leading-4 text-faint">正在扫描反向链接…</p>
@@ -278,9 +353,11 @@ export function PropertiesPanel() {
                   key={item.id}
                   type="button"
                   onClick={() => selectDoc(item.id)}
-                  className="flex w-full items-center gap-1.5 rounded-md border border-line bg-white px-2 py-1.5 text-left text-[11px] text-muted hover:border-line-strong"
+                  className="flex w-full flex-col gap-0.5 rounded-md border border-line bg-white px-2 py-1.5 text-left text-[11px] text-muted hover:border-line-strong"
+                  title={item.excerpt}
                 >
                   <span className="truncate">{item.title}</span>
+                  <span className="line-clamp-2 text-[10px] leading-4 text-faint">{item.excerpt}</span>
                 </button>
               ))}
             </div>

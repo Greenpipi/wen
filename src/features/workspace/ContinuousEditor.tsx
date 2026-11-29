@@ -5,25 +5,35 @@ import Placeholder from '@tiptap/extension-placeholder';
 import { useWorkspace } from '@/features/workspace/WorkspaceContext';
 import { loadDocument, saveDocumentContent, type DocMeta } from '@/lib/db/repo';
 import { countWords } from '@/lib/text/wordCount';
+import { createPageLinkExtension } from '@/features/workspace/pageLinkExtension';
 import type { DecryptedDocument } from '@/lib/db/repo';
 
 function SceneBlock({
   doc,
+  docs,
   cryptoKey,
   onSaved,
 }: {
   doc: DecryptedDocument;
+  docs: DecryptedDocument[];
   cryptoKey: CryptoKey | null;
   onSaved: () => void;
 }) {
   const [words, setWords] = useState(doc.wordCount);
   const metaRef = useRef<DocMeta>({});
   const saveTimer = useRef<number | null>(null);
+  const docsRef = useRef(docs);
+  docsRef.current = docs;
+  const pageLinkExtension = useMemo(
+    () => createPageLinkExtension(() => docsRef.current.map((item) => ({ id: item.id, title: item.title }))),
+    [],
+  );
 
   const editor = useEditor({
     extensions: [
       StarterKit.configure({ heading: { levels: [2, 3] } }),
       Placeholder.configure({ placeholder: '在这一场里继续写…' }),
+      pageLinkExtension,
     ],
     editorProps: { attributes: { class: 'tiptap' } },
     onUpdate: ({ editor: instance }) => {
@@ -54,6 +64,13 @@ function SceneBlock({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [editor, cryptoKey, doc.id]);
 
+  // 目录标题变化时，刷新这一场里 [[链接]] 的解析状态
+  useEffect(() => {
+    if (!editor) return;
+    editor.view.dispatch(editor.state.tr.setMeta('linkRefresh', true));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [editor, docs]);
+
   return (
     <section className="mb-8">
       <div className="mb-2 flex items-center gap-2 text-[11px] text-faint">
@@ -68,7 +85,7 @@ function SceneBlock({
 }
 
 export function ContinuousEditor({ rootDoc }: { rootDoc: DecryptedDocument }) {
-  const { docs, key, markSyncing } = useWorkspace();
+  const { docs, key, markSyncing, selectDoc } = useWorkspace();
 
   const scenes = useMemo(() => {
     const children = new Map<string | null, DecryptedDocument[]>();
@@ -98,13 +115,23 @@ export function ContinuousEditor({ rootDoc }: { rootDoc: DecryptedDocument }) {
   }
 
   return (
-    <div className="min-h-0 flex-1 overflow-y-auto">
+    <div
+      className="min-h-0 flex-1 overflow-y-auto"
+      onClick={(event) => {
+        const link = (event.target as HTMLElement).closest('[data-doc-id]') as HTMLElement | null;
+        const id = link?.getAttribute('data-doc-id');
+        if (!id) return;
+        event.preventDefault();
+        event.stopPropagation();
+        selectDoc(id);
+      }}
+    >
       <div className="wen-editor mx-auto max-w-[760px] px-6 pb-40 pt-6 md:px-10">
         <div className="mb-6 text-[11px] text-faint">
           连写中 · {scenes.length} 个场景 · 每段自动保存
         </div>
         {scenes.map((scene) => (
-          <SceneBlock key={scene.id} doc={scene} cryptoKey={key} onSaved={markSyncing} />
+          <SceneBlock key={scene.id} doc={scene} docs={docs} cryptoKey={key} onSaved={markSyncing} />
         ))}
       </div>
     </div>
