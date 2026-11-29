@@ -161,11 +161,13 @@ export function TodayPage() {
     const status = item.status === 'done' ? 'planned' : 'done';
     await updatePlanItem(item.id, { status });
     setItems((prev) => prev.map((row) => (row.id === item.id ? { ...row, status } : row)));
+    markSyncing();
   }
 
   async function removeItem(id: string) {
     await deletePlanItem(id);
     setItems((prev) => prev.filter((row) => row.id !== id));
+    markSyncing();
   }
 
   const recent = logs.slice(0, 14).reverse();

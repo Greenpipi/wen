@@ -25,7 +25,7 @@ import {
 import { recordWritingLog, snapshotDocument } from '@/lib/db/library';
 import { ideasKey } from '@/lib/crypto';
 import { countWords } from '@/lib/text/wordCount';
-import { pullProjectDocuments, pullProjectLibrary, pullProjects, schedulePush } from '@/lib/sync';
+import { pullProjectDocuments, pullProjectLibrary, pullProjects, pushDirty, schedulePush } from '@/lib/sync';
 import { useAuth } from '@/features/auth/AuthContext';
 import { useVault } from '@/features/auth/VaultContext';
 
@@ -190,6 +190,8 @@ export function WorkspaceProvider({
           await pullProjects(ownerId);
           await pullProjectDocuments(ownerId, projectId);
           await pullProjectLibrary(ownerId, projectId);
+          // 打开作品时把上次离线/未完成的修改补推一次
+          await pushDirty(ownerId);
         }
 
         const [allProjects, projectDocs] = await Promise.all([
@@ -252,6 +254,16 @@ export function WorkspaceProvider({
       if (timerRef.current) window.clearTimeout(timerRef.current);
     };
   }, []);
+
+  // 网络恢复后自动补推
+  useEffect(() => {
+    if (!hasCloud) return;
+    const onOnline = () => {
+      void pushDirty(ownerId);
+    };
+    window.addEventListener('online', onOnline);
+    return () => window.removeEventListener('online', onOnline);
+  }, [hasCloud, ownerId]);
 
   const renameDoc = useCallback(
     async (id: string, title: string) => {
@@ -342,15 +354,6 @@ export function WorkspaceProvider({
     },
     [projectId, ownerId],
   );
-
-  // 每 10 分钟自动为当前文档留一个版本快照
-  useEffect(() => {
-    if (!current) return;
-    const id = window.setInterval(() => {
-      void snapshotCurrent('自动快照');
-    }, 10 * 60 * 1000);
-    return () => window.clearInterval(id);
-  }, [current?.id, snapshotCurrent]);
 
   const totalWords = useMemo(() => docs.reduce((sum, doc) => sum + doc.wordCount, 0), [docs]);
 

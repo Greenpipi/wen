@@ -587,5 +587,5 @@ export function schedulePush(ownerId: string, onDone?: () => void): void {
     } catch {
       onDone?.();
     }
-  }, 1500);
+  }, 900);
 }

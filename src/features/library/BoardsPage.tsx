@@ -63,9 +63,6 @@ export function BoardsPage() {
     if (!id || !current) return;
     dirtyRef.current = false;
     await saveBoardScene(key, id, current);
-    if (project) {
-      await snapshotBoard(key, { id, projectId: project.id, ownerId, scene: current }, '自动快照');
-    }
     markSyncing();
   }
 
@@ -344,6 +341,17 @@ export function BoardsPage() {
                   </button>
                   {versionOpen && (
                     <div className="wen-fade absolute right-0 top-7 z-40 w-[190px] rounded-lg border border-line bg-surface p-1.5 shadow-[0_12px_32px_rgba(30,25,20,0.16)]">
+                      <button
+                        type="button"
+                        className="mb-1 w-full rounded border border-line px-2 py-1 text-[10px] text-muted hover:bg-black/5"
+                        onClick={async () => {
+                          if (!key || !selectedId || !project || !sceneRef.current) return;
+                          await snapshotBoard(key, { id: selectedId, projectId: project.id, ownerId, scene: sceneRef.current }, '手动快照');
+                          setVersions(await listBoardVersions(selectedId));
+                        }}
+                      >
+                        保存当前版本
+                      </button>
                       {versions.length ? (
                         versions.slice(0, 8).map((version) => (
                           <button
@@ -357,7 +365,7 @@ export function BoardsPage() {
                           </button>
                         ))
                       ) : (
-                        <div className="px-2 py-3 text-center text-[10px] text-faint">还没有版本，编辑后会自动留存</div>
+                        <div className="px-2 py-3 text-center text-[10px] text-faint">还没有版本，可点上方「保存当前版本」手动留存</div>
                       )}
                     </div>
                   )}

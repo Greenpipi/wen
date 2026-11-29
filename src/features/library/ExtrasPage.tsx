@@ -70,6 +70,7 @@ export function ExtrasPage() {
   async function removeLink(id: string) {
     await deleteProjectLink(id);
     setLinks((prev) => prev.filter((row) => row.id !== id));
+    markSyncing();
   }
 
   const docTitle = (id: string | null) => (id ? docs.find((doc) => doc.id === id)?.title ?? '未知章节' : '');

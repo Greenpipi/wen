@@ -252,7 +252,7 @@ export function PropertiesPanel() {
               ))}
             </div>
           ) : (
-            <p className="text-[10px] leading-4 text-faint">还没有版本快照。每 10 分钟会自动保存一次，也可以点上方手动保存。</p>
+            <p className="text-[10px] leading-4 text-faint">还没有版本快照。需要时点上方「保存版本」手动留存。</p>
           )}
         </div>
 
