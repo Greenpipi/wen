@@ -204,8 +204,17 @@ function stableUuid(input: string): string {
 }
 
 function logPayload(row: LocalWritingLog) {
-  const { owner_id, dirty: _dirty, ...rest } = row;
-  return { ...rest, id: stableUuid(row.id), user_id: owner_id, source: 'editor' };
+  return {
+    id: stableUuid(row.id),
+    user_id: row.owner_id,
+    project_id: row.project_id,
+    log_date: row.log_date,
+    words_added: row.words_added,
+    words_total: row.words_total,
+    created_at: row.created_at,
+    updated_at: row.updated_at,
+    source: 'editor',
+  };
 }
 
 function relationshipTypeId(projectId: string, category: string) {
@@ -569,9 +578,13 @@ export async function pushDirty(ownerId: string): Promise<number> {
 
   const logs = (await db.writingLogs.where('owner_id').equals(ownerId).toArray()).filter((row) => row.dirty === 1);
   if (logs.length) {
-    await pushRows('writing_logs', logs, logPayload);
-    await db.writingLogs.bulkPut(logs.map((row) => ({ ...row, dirty: 0 })));
-    pushed += logs.length;
+    try {
+      await pushRows('writing_logs', logs, logPayload);
+      await db.writingLogs.bulkPut(logs.map((row) => ({ ...row, dirty: 0 })));
+      pushed += logs.length;
+    } catch (error) {
+      failures.push(`writing_logs: ${error instanceof Error ? error.message : String(error)}`);
+    }
   }
 
   // 以下表单独失败时记录原因并继续，最后统一汇报，避免一张表卡死全部同步。
