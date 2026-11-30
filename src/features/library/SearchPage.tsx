@@ -64,7 +64,7 @@ function Highlight({ text, query }: { text: string; query: string }) {
 }
 
 export function SearchPage() {
-  const { project, docs, key, ideasCryptoKey, selectDoc } = useWorkspace();
+  const { project, docs, key, ideasCryptoKey, selectDoc, metadataConfig } = useWorkspace();
   const { ownerId } = useAuth();
   const { mk, getProjectKey } = useVault();
   const navigate = useNavigate();
@@ -122,7 +122,20 @@ export function SearchPage() {
       for (const doc of docs) {
         const loaded = await loadDocument(key, doc.id);
         const plain = stripHtml(loaded?.content ?? '');
-        const haystack = `${doc.title} ${plain}`;
+        const meta = loaded?.meta ?? {};
+        const labelText = metadataConfig.labels.find((option) => option.value === meta.label)?.label ?? meta.label ?? '';
+        const statusText =
+          metadataConfig.statuses.find((option) => option.value === meta.status)?.label ?? meta.status ?? '';
+        const customText = Object.entries(meta.custom ?? {})
+          .map(([id, value]) => {
+            const def = metadataConfig.customFields.find((field) => field.id === id);
+            return `${def?.name ?? ''} ${String(value)}`;
+          })
+          .join(' ');
+        const metaText = [labelText, statusText, meta.synopsis, ...(meta.tags ?? []), customText]
+          .filter(Boolean)
+          .join(' ');
+        const haystack = `${doc.title} ${plain} ${metaText}`;
         if (haystack.toLowerCase().includes(q.toLowerCase())) {
           hits.push({ id: doc.id, title: doc.title, snippet: makeSnippet(plain, q) });
         }
@@ -133,7 +146,7 @@ export function SearchPage() {
       active = false;
       window.clearTimeout(timer);
     };
-  }, [query, docs, key]);
+  }, [query, docs, key, metadataConfig]);
 
   // 跨作品检索：逐个作品解密标题与正文，在本机完成匹配
   useEffect(() => {
@@ -218,7 +231,7 @@ export function SearchPage() {
           <input
             autoFocus
             className="input h-11 pl-9 text-[14px]"
-            placeholder="搜索全部作品的正文、人物、地点、伏笔、灵感…"
+            placeholder="搜索正文、标签、状态、摘要、自定义字段、人物、地点…"
             value={query}
             onChange={(event) => setQuery(event.target.value)}
           />

@@ -27,6 +27,12 @@ import {
   type DocMeta,
 } from '@/lib/db/repo';
 import { getVersionContent, recordWritingLog, snapshotDocument } from '@/lib/db/library';
+import {
+  DEFAULT_METADATA_CONFIG,
+  loadMetadataConfig,
+  saveMetadataConfig as persistMetadataConfig,
+  type MetadataConfig,
+} from '@/lib/db/metadata';
 import { ideasKey } from '@/lib/crypto';
 import { countWords } from '@/lib/text/wordCount';
 import { pullProjectDocuments, pullProjectLibrary, pullProjects, pushDirty, schedulePush } from '@/lib/sync';
@@ -47,6 +53,8 @@ interface WorkspaceValue {
   totalWords: number;
   key: CryptoKey | null;
   ideasCryptoKey: CryptoKey | null;
+  metadataConfig: MetadataConfig;
+  saveMetadataConfig: (config: MetadataConfig) => Promise<void>;
   updateDraft: (patch: { content?: string; meta?: DocMeta }) => void;
   renameDoc: (id: string, title: string) => Promise<void>;
   addDoc: (parentId: string | null, type: DocType) => Promise<void>;
@@ -105,6 +113,7 @@ export function WorkspaceProvider({
   const [lastSavedAt, setLastSavedAt] = useState<string | null>(null);
   const [key, setKey] = useState<CryptoKey | null>(null);
   const [ideaKey, setIdeaKey] = useState<CryptoKey | null>(null);
+  const [metadataConfig, setMetadataConfig] = useState<MetadataConfig>(DEFAULT_METADATA_CONFIG);
   const [docRevision, setDocRevision] = useState(0);
   const [conflictNotice, setConflictNotice] = useState<ConflictResult | null>(null);
 
@@ -272,13 +281,15 @@ export function WorkspaceProvider({
 
         // 先渲染本地目录，云端同步放到后台，避免每次打开都被网络卡住
         const loadLocal = async (afterSync: boolean) => {
-          const [allProjects, projectRows] = await Promise.all([
+          const [allProjects, projectRows, config] = await Promise.all([
             listProjects(mk!, ownerId),
             listDocumentRows(projectId),
+            loadMetadataConfig(projKey, projectId),
           ]);
           if (!active) return;
           setProjects(allProjects);
           setProject(allProjects.find((item) => item.id === projectId) ?? null);
+          setMetadataConfig(config);
           hydrateTitles(projectRows);
           localStorage.setItem('wen.last-project', projectId);
           setLoading(false);
@@ -595,6 +606,17 @@ export function WorkspaceProvider({
     schedulePush(ownerId, () => setSaveState('synced'));
   }, [hasCloud, ownerId]);
 
+  const saveMetadataConfig = useCallback(
+    async (config: MetadataConfig) => {
+      const projKey = keyRef.current;
+      if (!projKey) return;
+      await persistMetadataConfig(projKey, projectId, config);
+      setMetadataConfig(config);
+      markSyncing();
+    },
+    [projectId, markSyncing],
+  );
+
   const totalWords = useMemo(() => docs.reduce((sum, doc) => sum + doc.wordCount, 0), [docs]);
 
   const value = useMemo<WorkspaceValue>(
@@ -609,6 +631,8 @@ export function WorkspaceProvider({
       totalWords,
       key,
       ideasCryptoKey: ideaKey,
+      metadataConfig,
+      saveMetadataConfig,
       updateDraft,
       renameDoc,
       addDoc,
@@ -637,6 +661,8 @@ export function WorkspaceProvider({
       totalWords,
       key,
       ideaKey,
+      metadataConfig,
+      saveMetadataConfig,
       updateDraft,
       renameDoc,
       addDoc,

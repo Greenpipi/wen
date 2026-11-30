@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
-import { Check, ImagePlus, Plus, StickyNote } from 'lucide-react';
+import { Check, ImagePlus, Plus, Settings2, StickyNote } from 'lucide-react';
 import clsx from 'clsx';
 import { useWorkspace } from '@/features/workspace/WorkspaceContext';
 import { loadDocument, placeDocument, saveDocumentContent, type DecryptedDocument } from '@/lib/db/repo';
 import { ModuleHeader } from '@/features/library/LibraryUI';
+import { MetadataSettingsDialog } from '@/features/workspace/MetadataSettingsDialog';
 
 type CardSize = 's' | 'm' | 'l';
 
@@ -11,8 +12,12 @@ interface CardData {
   doc: DecryptedDocument;
   synopsis: string;
   status: string;
+  label: string;
   tags: string[];
+  storyTime: string;
 }
+
+type SortMode = 'manual' | 'label' | 'status' | 'storyTime';
 
 const SIZE_CLASS: Record<CardSize, string> = {
   s: 'w-[150px]',
@@ -64,7 +69,7 @@ function bySort(a: DecryptedDocument, b: DecryptedDocument): number {
 }
 
 export function CorkboardPage() {
-  const { project, docs, key, addDoc, moveDoc, selectDoc, ensureDocsTitles, reloadDocs, markSyncing } =
+  const { project, docs, key, addDoc, moveDoc, selectDoc, ensureDocsTitles, reloadDocs, markSyncing, metadataConfig } =
     useWorkspace();
   const projectId = project?.id ?? '';
 
@@ -79,6 +84,10 @@ export function CorkboardPage() {
   const [size, setSize] = useState<CardSize>('m');
   const [background, setBackground] = useState('cork');
   const [bgImage, setBgImage] = useState<string | null>(null);
+  const [filterLabel, setFilterLabel] = useState('');
+  const [filterStatus, setFilterStatus] = useState('');
+  const [sortMode, setSortMode] = useState<SortMode>('manual');
+  const [metaSettingsOpen, setMetaSettingsOpen] = useState(false);
   const gridRef = useRef<HTMLDivElement | null>(null);
   const fileRef = useRef<HTMLInputElement | null>(null);
 
@@ -93,6 +102,9 @@ export function CorkboardPage() {
     setBgImage(savedImage || null);
     setContainerId('root');
     setSelected(null);
+    setFilterLabel('');
+    setFilterStatus('');
+    setSortMode('manual');
   }, [projectId]);
 
   useEffect(() => {
@@ -132,7 +144,9 @@ export function CorkboardPage() {
           doc,
           synopsis: meta.synopsis ?? '',
           status: meta.status ?? '',
+          label: meta.label ?? '',
           tags: meta.tags ?? [],
+          storyTime: meta.storyTime ?? '',
         });
       }
       if (active) setCards(next);
@@ -145,6 +159,35 @@ export function CorkboardPage() {
   const containerType = containerId === 'root' ? null : docs.find((doc) => doc.id === containerId)?.type ?? null;
   const newType = containerType === 'chapter' ? 'scene' : 'chapter';
   const selectedCard = cards.find((card) => card.doc.id === selected) ?? null;
+  // 筛选或非手动排序时，拖拽会导致顺序与视图不一致，先禁用拖动
+  const canReorder = sortMode === 'manual' && !filterLabel && !filterStatus;
+  const visibleCards = useMemo(() => {
+    let list = cards;
+    if (filterLabel) list = list.filter((card) => card.label === filterLabel);
+    if (filterStatus) list = list.filter((card) => card.status === filterStatus);
+    if (sortMode === 'manual') return list;
+    const labelOrder = new Map(metadataConfig.labels.map((option, index) => [option.value, index]));
+    const statusOrder = new Map(metadataConfig.statuses.map((option, index) => [option.value, index]));
+    return [...list].sort((a, b) => {
+      if (sortMode === 'label') {
+        return (
+          (labelOrder.get(a.label) ?? Number.MAX_SAFE_INTEGER) -
+            (labelOrder.get(b.label) ?? Number.MAX_SAFE_INTEGER) ||
+          a.doc.title.localeCompare(b.doc.title, 'zh-CN')
+        );
+      }
+      if (sortMode === 'status') {
+        return (
+          (statusOrder.get(a.status) ?? Number.MAX_SAFE_INTEGER) -
+            (statusOrder.get(b.status) ?? Number.MAX_SAFE_INTEGER) ||
+          a.doc.title.localeCompare(b.doc.title, 'zh-CN')
+        );
+      }
+      if (!a.storyTime) return b.storyTime ? 1 : 0;
+      if (!b.storyTime) return -1;
+      return a.storyTime.localeCompare(b.storyTime, 'zh-CN');
+    });
+  }, [cards, filterLabel, filterStatus, sortMode, metadataConfig]);
   // 已选卡片可移动的目标：场景 → 章；章 → 卷或顶层
   const destinations = useMemo(() => {
     if (!selectedCard) return [];
@@ -318,12 +361,75 @@ export function CorkboardPage() {
                 event.target.value = '';
               }}
             />
+            <button
+              type="button"
+              className="btn px-2"
+              title="元数据设置"
+              onClick={() => setMetaSettingsOpen(true)}
+            >
+              <Settings2 size={14} />
+            </button>
             <button className="btn" onClick={() => void addDoc(containerId === 'root' ? null : containerId, newType)}>
               <Plus size={14} /> 新建{newType === 'scene' ? '场景' : '章节'}
             </button>
           </>
         }
       />
+
+      <div className="flex flex-wrap items-center gap-2 border-b border-line bg-surface px-5 py-2 text-[11px] text-faint">
+        <span>筛选</span>
+        <select
+          className="h-7 max-w-[150px] rounded border border-line bg-surface px-1.5 text-[11px] text-ink outline-none"
+          value={filterLabel}
+          onChange={(event) => setFilterLabel(event.target.value)}
+        >
+          <option value="">全部标签</option>
+          {metadataConfig.labels.map((option) => (
+            <option key={option.value} value={option.value}>
+              {option.label}
+            </option>
+          ))}
+        </select>
+        <select
+          className="h-7 max-w-[150px] rounded border border-line bg-surface px-1.5 text-[11px] text-ink outline-none"
+          value={filterStatus}
+          onChange={(event) => setFilterStatus(event.target.value)}
+        >
+          <option value="">全部状态</option>
+          {metadataConfig.statuses.map((option) => (
+            <option key={option.value} value={option.value}>
+              {option.label}
+            </option>
+          ))}
+        </select>
+        <span className="ml-2">排序</span>
+        <select
+          className="h-7 max-w-[150px] rounded border border-line bg-surface px-1.5 text-[11px] text-ink outline-none"
+          value={sortMode}
+          onChange={(event) => setSortMode(event.target.value as SortMode)}
+        >
+          <option value="manual">手动顺序</option>
+          <option value="label">按标签</option>
+          <option value="status">按状态</option>
+          <option value="storyTime">按故事时间</option>
+        </select>
+        {(filterLabel || filterStatus || sortMode !== 'manual') && (
+          <button
+            type="button"
+            className="rounded border border-line px-2 py-0.5 text-[10px] text-muted hover:border-line-strong"
+            onClick={() => {
+              setFilterLabel('');
+              setFilterStatus('');
+              setSortMode('manual');
+            }}
+          >
+            重置
+          </button>
+        )}
+        <span className="ml-auto">
+          {visibleCards.length} / {cards.length} 张
+        </span>
+      </div>
 
       {selectedCard && (
         <div className="flex flex-wrap items-center gap-2 border-b border-line bg-surface px-5 py-2 text-[11px]">
@@ -387,17 +493,25 @@ export function CorkboardPage() {
               <p className="mt-3 text-[13px] text-white/90">这个文件夹还没有卡片</p>
               <p className="mt-1 text-[11px] text-white/60">新建{newType === 'scene' ? '场景' : '章节'}，或切换到其他文件夹</p>
             </div>
+          ) : visibleCards.length === 0 ? (
+            <div className="flex min-h-[200px] flex-col items-center justify-center rounded-xl border border-dashed border-white/40 bg-black/5 text-center backdrop-blur-sm">
+              <p className="text-[13px] text-white/90">没有符合筛选条件的卡片</p>
+              <p className="mt-1 text-[11px] text-white/60">调整上方标签或状态筛选</p>
+            </div>
           ) : (
             <div ref={gridRef} className="flex flex-wrap items-start gap-4">
-              {cards.map((card, index) => {
+              {visibleCards.map((card, index) => {
                 const isSelected = selected === card.doc.id;
-                const isDropBefore = dropActive && dropBeforeId === card.doc.id;
+                const isDropBefore = canReorder && dropActive && dropBeforeId === card.doc.id;
+                const labelOption = metadataConfig.labels.find((option) => option.value === card.label);
+                const statusOption = metadataConfig.statuses.find((option) => option.value === card.status);
                 return (
                   <div
                     key={card.doc.id}
                     data-card-id={card.doc.id}
-                    draggable
+                    draggable={canReorder}
                     onDragStart={(event) => {
+                      if (!canReorder) return;
                       setDragId(card.doc.id);
                       setDropBeforeId(null);
                       setDropActive(false);
@@ -435,10 +549,24 @@ export function CorkboardPage() {
                     <p className={clsx('mt-1.5 text-[11px] leading-[1.55] text-[#7b7468]', CLAMP[size])}>
                       {card.synopsis || '（暂无摘要）'}
                     </p>
-                    {(card.status || card.tags.length > 0) && (
-                      <div className="mt-1.5 flex flex-wrap gap-1">
-                        {card.status && (
-                          <span className="rounded-sm bg-[#efe9dc] px-1.5 py-0.5 text-[9px] text-[#7a6c52]">{card.status}</span>
+                    {(card.label || card.status || card.tags.length > 0) && (
+                      <div className="mt-1.5 flex flex-wrap items-center gap-1">
+                        {labelOption && (
+                          <span
+                            className="inline-flex items-center gap-1 rounded-sm px-1.5 py-0.5 text-[9px]"
+                            style={{ backgroundColor: `${labelOption.color}22`, color: labelOption.color }}
+                          >
+                            <span className="h-1.5 w-1.5 rounded-full" style={{ backgroundColor: labelOption.color }} />
+                            {labelOption.label}
+                          </span>
+                        )}
+                        {statusOption && (
+                          <span
+                            className="rounded-sm px-1.5 py-0.5 text-[9px]"
+                            style={{ backgroundColor: `${statusOption.color}22`, color: statusOption.color }}
+                          >
+                            {statusOption.label}
+                          </span>
                         )}
                         {card.tags.slice(0, 3).map((tag) => (
                           <span key={tag} className="rounded-sm bg-[#e6ecf3] px-1.5 py-0.5 text-[9px] text-[#5d6f80]">
@@ -471,7 +599,7 @@ export function CorkboardPage() {
                   dropActive && dropBeforeId === null && 'bg-white/15',
                 )}
               >
-                {dragId ? '松手可排到最后' : '拖动卡片调整顺序'}
+                {dragId ? '松手可排到最后' : canReorder ? '拖动卡片调整顺序' : '清除筛选并切回手动顺序后可拖动'}
               </div>
             </div>
           )}
@@ -506,6 +634,8 @@ export function CorkboardPage() {
           </div>
         </div>
       )}
+
+      <MetadataSettingsDialog open={metaSettingsOpen} onClose={() => setMetaSettingsOpen(false)} />
     </div>
   );
 }
