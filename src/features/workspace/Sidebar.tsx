@@ -473,7 +473,7 @@ export function Sidebar({ mobileOpen, mobileMode, onClose }: SidebarProps) {
       {mobileOpen && <div className="fixed inset-0 z-30 bg-black/20 md:hidden" onClick={onClose} />}
       <aside
         className={clsx(
-          'fixed inset-y-0 left-0 z-40 flex w-[264px] shrink-0 flex-col rounded-r-2xl border-r border-line bg-sidebar shadow-xl transition-transform md:static md:translate-x-0 md:rounded-none md:shadow-none',
+          'fixed inset-y-0 left-0 z-40 flex w-[80%] max-w-[360px] shrink-0 flex-col rounded-r-2xl border-r border-line bg-sidebar shadow-xl transition-transform md:static md:w-[264px] md:max-w-none md:translate-x-0 md:rounded-none md:shadow-none',
           mobileOpen ? 'translate-x-0' : '-translate-x-full',
         )}
       >
