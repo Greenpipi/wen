@@ -478,22 +478,52 @@ export async function pullProjectLibrary(ownerId: string, projectId: string): Pr
   return changed;
 }
 
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+function isNetworkError(error: unknown): boolean {
+  const message = (error instanceof Error ? error.message : String(error)).toLowerCase();
+  return /load failed|network|fetch|timeout|timed out|offline|aborted/.test(message);
+}
+
+/** iOS 上大请求或弱网经常直接抛 Load failed，这里分片 + 指数退避重试。 */
+async function upsertWithRetry(table: string, rows: Record<string, unknown>[], attempts = 3): Promise<void> {
+  const supabase = getSupabase();
+  if (!supabase || !rows.length) return;
+  let lastError: unknown = null;
+  for (let attempt = 0; attempt < attempts; attempt += 1) {
+    try {
+      const { error } = await supabase.from(table).upsert(rows);
+      if (!error) return;
+      lastError = new Error(error.message);
+      if (!isNetworkError(error.message)) throw lastError;
+    } catch (error) {
+      lastError = error;
+      if (!isNetworkError(error)) throw error;
+    }
+    if (attempt < attempts - 1) await sleep(500 * (attempt + 1));
+  }
+  throw lastError instanceof Error ? lastError : new Error(String(lastError));
+}
+
+function chunked<T>(items: T[], size: number): T[][] {
+  const chunks: T[][] = [];
+  for (let i = 0; i < items.length; i += size) chunks.push(items.slice(i, i + size));
+  return chunks;
+}
+
 async function pushRows<T extends { id: string }>(
   table: string,
   rows: T[],
   toPayload: (row: T) => Record<string, unknown>,
 ): Promise<number> {
   if (!rows.length) return 0;
-  const supabase = getSupabase();
-  if (!supabase) return 0;
-  const { error } = await supabase.from(table).upsert(rows.map(toPayload));
-  if (error) throw new Error(error.message);
+  const payloads = rows.map(toPayload);
+  for (const chunk of chunked(payloads, 40)) await upsertWithRetry(table, chunk);
   return rows.length;
 }
 
 export async function pushDirty(ownerId: string): Promise<number> {
-  const supabase = getSupabase();
-  if (!supabase) return 0;
+  if (!getSupabase()) return 0;
 
   const projects = (await db.projects.where('owner_id').equals(ownerId).toArray()).filter((row) => row.dirty === 1);
   const documents = (await db.documents.where('owner_id').equals(ownerId).toArray()).filter((row) => row.dirty === 1);
@@ -502,15 +532,15 @@ export async function pushDirty(ownerId: string): Promise<number> {
   const failures: string[] = [];
 
   if (projects.length) {
-    const { error } = await supabase.from('projects').upsert(projects.map(projectPayload));
-    if (error) throw new Error(error.message);
+    await upsertWithRetry('projects', projects.map(projectPayload));
     await db.projects.bulkPut(projects.map((row) => ({ ...row, dirty: 0 })));
     pushed += projects.length;
   }
 
   if (documents.length) {
-    const { error } = await supabase.from('documents').upsert(documents.map(documentPayload));
-    if (error) throw new Error(error.message);
+    for (const chunk of chunked(documents.map(documentPayload), 20)) {
+      await upsertWithRetry('documents', chunk);
+    }
     await db.documents.bulkPut(documents.map((row) => ({ ...row, dirty: 0, base_updated_at: row.updated_at })));
     pushed += documents.length;
   }
@@ -607,7 +637,8 @@ export async function pushDirty(ownerId: string): Promise<number> {
         const id = relationshipTypeId(row.project_id, category);
         types.set(id, { id, project_id: row.project_id, owner_id: row.owner_id, category });
       }
-      const { error: typeError } = await supabase.from('relationship_types').upsert(
+      await upsertWithRetry(
+        'relationship_types',
         [...types.values()].map((type) => ({
           id: type.id,
           project_id: type.project_id,
@@ -618,7 +649,6 @@ export async function pushDirty(ownerId: string): Promise<number> {
           updated_at: new Date().toISOString(),
         })),
       );
-      if (typeError) throw new Error(`relationship_types: ${typeError.message}`);
       await pushRows('relationships', relationships, relationshipPayload);
       await db.relationships.bulkPut(relationships.map((row) => ({ ...row, dirty: 0, base_updated_at: row.updated_at })));
       pushed += relationships.length;
