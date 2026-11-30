@@ -17,7 +17,8 @@ import { ModulePage } from '@/features/library/ModulePage';
 import { useWritingSettings } from '@/features/settings/WritingSettings';
 
 function WorkspaceShell({ section }: { section?: string }) {
-  const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [drawerMode, setDrawerMode] = useState<'more' | 'catalog' | null>(null);
+  const sidebarOpen = drawerMode !== null;
   const [propertiesOpen, setPropertiesOpen] = useState(false);
   const { settings, update } = useWritingSettings();
   const { conflictNotice, dismissConflictNotice } = useWorkspace();
@@ -31,7 +32,13 @@ function WorkspaceShell({ section }: { section?: string }) {
     <div className="relative flex h-full flex-col overflow-hidden bg-canvas">
       <CommandPalette />
       <div className="flex min-h-0 flex-1">
-        {!focus && <Sidebar mobileOpen={sidebarOpen} onClose={() => setSidebarOpen(false)} />}
+        {!focus && (
+          <Sidebar
+            mobileOpen={sidebarOpen}
+            mobileMode={drawerMode}
+            onClose={() => setDrawerMode(null)}
+          />
+        )}
         <div className="flex min-w-0 flex-1 flex-col">
           {section ? (
             <ModulePage section={section} />
@@ -39,7 +46,7 @@ function WorkspaceShell({ section }: { section?: string }) {
             <>
               {!focus && (
                 <Collapse open={!chromeHidden} className="shrink-0">
-                  <PageHeader onOpenSidebar={() => setSidebarOpen(true)} onOpenProperties={() => setPropertiesOpen(true)} />
+                  <PageHeader onOpenSidebar={() => setDrawerMode('catalog')} onOpenProperties={() => setPropertiesOpen(true)} />
                 </Collapse>
               )}
               <div className="flex min-h-0 flex-1">
@@ -61,7 +68,11 @@ function WorkspaceShell({ section }: { section?: string }) {
       </div>
       {!focus && (
         <Collapse open={!chromeHidden} className="shrink-0 md:hidden" direction="down">
-          <MobileNav section={section} onOpenSidebar={() => setSidebarOpen(true)} />
+          <MobileNav
+            section={section}
+            onOpenCatalog={() => setDrawerMode('catalog')}
+            onOpenMore={() => setDrawerMode('more')}
+          />
         </Collapse>
       )}
       {conflictNotice && (

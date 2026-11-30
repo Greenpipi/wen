@@ -39,6 +39,7 @@ import { SettingsPopover } from '@/features/settings/SettingsPopover';
 
 interface SidebarProps {
   mobileOpen: boolean;
+  mobileMode?: 'more' | 'catalog' | null;
   onClose: () => void;
 }
 
@@ -95,7 +96,7 @@ interface DragState {
   beforeId: string | null;
 }
 
-export function Sidebar({ mobileOpen, onClose }: SidebarProps) {
+export function Sidebar({ mobileOpen, mobileMode, onClose }: SidebarProps) {
   const { project, projects, docs, current, addDoc, removeDoc, moveDoc, renameDoc, switchProject, deleteProject, renameProject, selectDoc, loading, ensureDocsTitles } = useWorkspace();
   const { ownerId, session, signOut, leaveLocalMode, localMode } = useAuth();
   const { mk, lock } = useVault();
@@ -454,7 +455,20 @@ export function Sidebar({ mobileOpen, onClose }: SidebarProps) {
           mobileOpen ? 'translate-x-0' : '-translate-x-full',
         )}
       >
-        <div className="px-3 pb-2 pt-3">
+        {mobileMode === 'more' && (
+          <div className="flex items-center justify-between px-3 pb-2 pt-3 md:hidden">
+            <span className="text-[13px] font-medium text-muted">更多</span>
+            <button
+              type="button"
+              aria-label="关闭"
+              className="flex h-8 w-8 items-center justify-center rounded-md text-muted hover:bg-black/5"
+              onClick={onClose}
+            >
+              <X size={16} />
+            </button>
+          </div>
+        )}
+        <div className={clsx('px-3 pb-2 pt-3', mobileMode === 'more' && 'hidden md:block')}>
           <div className="relative flex items-center gap-1" ref={switcherRef}>
             <button
               type="button"
@@ -598,7 +612,7 @@ export function Sidebar({ mobileOpen, onClose }: SidebarProps) {
           </div>
         </div>
 
-        <nav className="space-y-0.5 px-2 pt-1">
+        <nav className={clsx('space-y-0.5 px-2 pt-1', mobileMode === 'more' && 'hidden md:block')}>
           <div className="flex items-center justify-between px-2 pb-1 pt-2">
             <span className="text-[10px] font-medium uppercase tracking-wider text-faint">正文</span>
             <button
@@ -610,7 +624,12 @@ export function Sidebar({ mobileOpen, onClose }: SidebarProps) {
               <Plus size={12} />
             </button>
           </div>
-          <div className="max-h-[44vh] overflow-y-auto pb-1">
+          <div
+            className={clsx(
+              'overflow-y-auto pb-1',
+              mobileMode === 'catalog' ? 'max-h-[calc(100vh-9.5rem)] md:max-h-[44vh]' : 'max-h-[44vh]',
+            )}
+          >
             {loading ? (
               <div className="px-2 py-2 text-[12px] text-faint">正在加载目录…</div>
             ) : docs.length === 0 ? (
@@ -637,7 +656,12 @@ export function Sidebar({ mobileOpen, onClose }: SidebarProps) {
           </div>
         </nav>
 
-        <div className="mt-2 min-h-0 flex-1 overflow-y-auto px-2">
+        <div
+          className={clsx(
+            'mt-2 min-h-0 flex-1 overflow-y-auto px-2',
+            mobileMode === 'catalog' && 'hidden md:block',
+          )}
+        >
           {NAV_GROUPS.map((group) => (
             <div key={group.label} className="pb-1">
               <div className="px-2 pb-1 pt-2 text-[10px] font-medium uppercase tracking-wider text-faint">{group.label}</div>
@@ -663,7 +687,12 @@ export function Sidebar({ mobileOpen, onClose }: SidebarProps) {
           ))}
         </div>
 
-        <div className="mt-auto px-3 pb-3 pt-3">
+        <div
+          className={clsx(
+            'mt-auto px-3 pb-3 pt-3',
+            mobileMode === 'catalog' && 'hidden md:block',
+          )}
+        >
           <SettingsPopover variant="sidebar" />
           <div className="flex items-center gap-2 rounded-md px-1 py-1 text-[11px] text-muted">
             <span className={clsx('h-1.5 w-1.5 rounded-full', session ? 'bg-[#5c9a78]' : 'bg-[#c2a45a]')} />
