@@ -440,6 +440,35 @@ export function WorkspaceProvider({
     return () => window.removeEventListener('online', onOnline);
   }, [hasCloud, ownerId]);
 
+  // 回到前台/网络恢复时自动拉取一次，避免换设备后要手动重进作品才能看到新内容
+  useEffect(() => {
+    if (!hasCloud) return;
+    let active = true;
+    let last = Date.now();
+    const refresh = async () => {
+      if (document.visibilityState !== 'visible') return;
+      if (Date.now() - last < 30_000) return;
+      last = Date.now();
+      try {
+        await pullProjects(ownerId);
+        await pullProjectDocuments(ownerId, projectId);
+        await pullProjectLibrary(ownerId, projectId);
+        if (active) await reloadDocs();
+      } catch {
+        // 离线时保持当前内容
+      }
+    };
+    window.addEventListener('focus', refresh);
+    window.addEventListener('online', refresh);
+    document.addEventListener('visibilitychange', refresh);
+    return () => {
+      active = false;
+      window.removeEventListener('focus', refresh);
+      window.removeEventListener('online', refresh);
+      document.removeEventListener('visibilitychange', refresh);
+    };
+  }, [hasCloud, ownerId, projectId, reloadDocs]);
+
   const renameDoc = useCallback(
     async (id: string, title: string) => {
       const key = keyRef.current;
@@ -448,9 +477,9 @@ export function WorkspaceProvider({
       titleCacheRef.current.set(id, title.trim());
       setDocs((prev) => prev.map((doc) => (doc.id === id ? { ...doc, title: title.trim() } : doc)));
       setCurrent((prev) => (prev && prev.id === id ? { ...prev, title: title.trim() } : prev));
-      if (hasCloud) schedulePush(ownerId);
+      if (hasCloud) scheduleSyncPush();
     },
-    [ownerId, hasCloud],
+    [hasCloud, scheduleSyncPush],
   );
 
   const addDoc = useCallback(
@@ -469,7 +498,7 @@ export function WorkspaceProvider({
       });
       titleCacheRef.current.set(created.id, created.title);
       await reloadDocs();
-      if (hasCloud) schedulePush(ownerId);
+      if (hasCloud) scheduleSyncPush();
       navigateRef.current(`/p/${projectId}/d/${created.id}`);
     },
     [docs, ownerId, projectId, reloadDocs, hasCloud],
@@ -489,7 +518,7 @@ export function WorkspaceProvider({
       titleCacheRef.current.delete(id);
       if (localStorage.getItem(lastDocKey(projectId)) === id) localStorage.removeItem(lastDocKey(projectId));
       await reloadDocs();
-      if (hasCloud) schedulePush(ownerId);
+      if (hasCloud) scheduleSyncPush();
       if (docIdRef.current === id) {
         navigateRef.current(`/p/${projectId}`, { replace: true });
       }
@@ -514,7 +543,7 @@ export function WorkspaceProvider({
       else siblings.push(id);
       await placeDocument(id, parentId, siblings);
       await reloadDocs();
-      if (hasCloud) schedulePush(ownerId);
+      if (hasCloud) scheduleSyncPush();
     },
     [docs, reloadDocs, hasCloud, ownerId],
   );
@@ -527,7 +556,7 @@ export function WorkspaceProvider({
   const deleteProject = useCallback(
     async (id: string) => {
       await softDeleteProject(id);
-      if (hasCloud) schedulePush(ownerId);
+      if (hasCloud) scheduleSyncPush();
       localStorage.removeItem(lastDocKey(id));
       if (!mk) return;
       if (id !== projectId) {
@@ -562,7 +591,7 @@ export function WorkspaceProvider({
       const next = title.trim();
       setProjects((prev) => prev.map((item) => (item.id === id ? { ...item, title: next } : item)));
       setProject((prev) => (prev && prev.id === id ? { ...prev, title: next } : prev));
-      if (hasCloud) schedulePush(ownerId);
+      if (hasCloud) scheduleSyncPush();
     },
     [mk, hasCloud, ownerId],
   );
