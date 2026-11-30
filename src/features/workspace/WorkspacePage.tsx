@@ -21,7 +21,7 @@ function WorkspaceShell({ section }: { section?: string }) {
   const sidebarOpen = drawerMode !== null;
   const [propertiesOpen, setPropertiesOpen] = useState(false);
   const { settings, update } = useWritingSettings();
-  const { conflictNotice, dismissConflictNotice } = useWorkspace();
+  const { conflictNotice, dismissConflictNotice, syncError, dismissSyncError, retrySync } = useWorkspace();
   const location = useLocation();
   const immersive = useImmersiveChromeState(location.pathname);
   const chromeHidden = immersive.hidden;
@@ -75,27 +75,54 @@ function WorkspaceShell({ section }: { section?: string }) {
           />
         </Collapse>
       )}
-      {conflictNotice && (
-        <div className="absolute left-1/2 top-3 z-30 w-[min(92vw,440px)] -translate-x-1/2 rounded-xl border border-amber-300/80 bg-amber-50 px-4 py-3 text-[12px] leading-relaxed text-amber-900 shadow-lg">
-          <div className="flex items-start gap-2">
-            <div className="flex-1">
-              <p className="font-medium">云端有另一版更新，已保留为冲突副本</p>
-              <p className="mt-0.5 text-amber-800/80">
-                本机修改仍是主文档；云端那一版已另存为「{conflictNotice.titles.slice(0, 2).join('、')}
-                {conflictNotice.titles.length > 2 ? ` 等 ${conflictNotice.titles.length} 篇` : ''}」的副本。
-              </p>
+      <div className="pointer-events-none absolute left-1/2 top-3 z-30 flex w-[min(92vw,440px)] -translate-x-1/2 flex-col gap-2">
+        {syncError && (
+          <div className="pointer-events-auto rounded-xl border border-red-300/80 bg-red-50 px-4 py-3 text-[12px] leading-relaxed text-red-900 shadow-lg">
+            <div className="flex items-start gap-2">
+              <div className="min-w-0 flex-1">
+                <p className="font-medium">云同步失败，稿件仍保存在本机</p>
+                <p className="mt-0.5 break-all text-red-800/80">{syncError}</p>
+              </div>
+              <button
+                type="button"
+                onClick={retrySync}
+                className="shrink-0 rounded-md border border-red-300 px-2 py-0.5 text-[11px] text-red-700 hover:bg-red-100"
+              >
+                重试
+              </button>
+              <button
+                type="button"
+                onClick={dismissSyncError}
+                className="shrink-0 rounded-md p-1 text-red-700 hover:bg-red-100"
+                aria-label="关闭提示"
+              >
+                <X size={14} />
+              </button>
             </div>
-            <button
-              type="button"
-              onClick={dismissConflictNotice}
-              className="shrink-0 rounded-md p-1 text-amber-700 hover:bg-amber-100"
-              aria-label="关闭提示"
-            >
-              <X size={14} />
-            </button>
           </div>
-        </div>
-      )}
+        )}
+        {conflictNotice && (
+          <div className="pointer-events-auto rounded-xl border border-amber-300/80 bg-amber-50 px-4 py-3 text-[12px] leading-relaxed text-amber-900 shadow-lg">
+            <div className="flex items-start gap-2">
+              <div className="flex-1">
+                <p className="font-medium">云端有另一版更新，已保留为冲突副本</p>
+                <p className="mt-0.5 text-amber-800/80">
+                  本机修改仍是主文档；云端那一版已另存为「{conflictNotice.titles.slice(0, 2).join('、')}
+                  {conflictNotice.titles.length > 2 ? ` 等 ${conflictNotice.titles.length} 篇` : ''}」的副本。
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={dismissConflictNotice}
+                className="shrink-0 rounded-md p-1 text-amber-700 hover:bg-amber-100"
+                aria-label="关闭提示"
+              >
+                <X size={14} />
+              </button>
+            </div>
+          </div>
+        )}
+      </div>
     </div>
     </ImmersiveChromeProvider>
   );

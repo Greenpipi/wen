@@ -71,6 +71,9 @@ interface WorkspaceValue {
   restoreDocVersion: (versionId: string) => Promise<void>;
   conflictNotice: ConflictResult | null;
   dismissConflictNotice: () => void;
+  syncError: string | null;
+  dismissSyncError: () => void;
+  retrySync: () => void;
 }
 
 const WorkspaceContext = createContext<WorkspaceValue | null>(null);
@@ -116,6 +119,7 @@ export function WorkspaceProvider({
   const [metadataConfig, setMetadataConfig] = useState<MetadataConfig>(DEFAULT_METADATA_CONFIG);
   const [docRevision, setDocRevision] = useState(0);
   const [conflictNotice, setConflictNotice] = useState<ConflictResult | null>(null);
+  const [syncError, setSyncError] = useState<string | null>(null);
 
   const keyRef = useRef<CryptoKey | null>(null);
   const draftRef = useRef<{ content: string; meta: DocMeta } | null>(null);
@@ -142,6 +146,22 @@ export function WorkspaceProvider({
       prev.map((doc) => (titles.has(doc.id) ? { ...doc, title: titles.get(doc.id)! } : doc)),
     );
   }, []);
+
+  const scheduleSyncPush = useCallback(() => {
+    setSaveState('syncing');
+    schedulePush(
+      ownerId,
+      () => {
+        setSaveState('synced');
+        setSyncError(null);
+      },
+      (error) => {
+        console.error('[wen] 云同步失败', error);
+        setSaveState('syncError');
+        setSyncError(error.message || '未知错误');
+      },
+    );
+  }, [ownerId]);
 
   const flush = useCallback(async () => {
     const projKey = keyRef.current;
@@ -198,18 +218,14 @@ export function WorkspaceProvider({
             // 冲突检测失败不阻断正常保存
           }
         }
-        schedulePush(
-          ownerId,
-          () => setSaveState('synced'),
-          () => setSaveState('syncError'),
-        );
+        scheduleSyncPush();
       } else {
         setSaveState('saved');
       }
     } catch {
       setSaveState('error');
     }
-  }, [ownerId, hasCloud, projectId]);
+  }, [ownerId, hasCloud, projectId, scheduleSyncPush]);
 
   const flushRef = useRef(flush);
   flushRef.current = flush;
@@ -593,26 +609,21 @@ export function WorkspaceProvider({
       setLastSavedAt(result.updatedAt);
       setDocRevision((prev) => prev + 1);
       if (hasCloud) {
-        setSaveState('syncing');
-        schedulePush(
-          ownerId,
-          () => setSaveState('synced'),
-          () => setSaveState('syncError'),
-        );
+        scheduleSyncPush();
       } else {
         setSaveState('saved');
       }
     },
-    [projectId, ownerId, hasCloud],
+    [projectId, ownerId, hasCloud, scheduleSyncPush],
   );
 
   const selectDoc = useCallback((id: string) => navigateRef.current(`/p/${projectId}/d/${id}`), [projectId]);
   const dismissConflictNotice = useCallback(() => setConflictNotice(null), []);
+  const dismissSyncError = useCallback(() => setSyncError(null), []);
   const markSyncing = useCallback(() => {
     if (!hasCloud) return;
-    setSaveState('syncing');
-    schedulePush(ownerId, () => setSaveState('synced'));
-  }, [hasCloud, ownerId]);
+    scheduleSyncPush();
+  }, [hasCloud, scheduleSyncPush]);
 
   const saveMetadataConfig = useCallback(
     async (config: MetadataConfig) => {
@@ -657,6 +668,9 @@ export function WorkspaceProvider({
       restoreDocVersion,
       conflictNotice,
       dismissConflictNotice,
+      syncError,
+      dismissSyncError,
+      retrySync: scheduleSyncPush,
     }),
     [
       project,
@@ -687,6 +701,9 @@ export function WorkspaceProvider({
       restoreDocVersion,
       conflictNotice,
       dismissConflictNotice,
+      syncError,
+      dismissSyncError,
+      scheduleSyncPush,
     ],
   );
 
