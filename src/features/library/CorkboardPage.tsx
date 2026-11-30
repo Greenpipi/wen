@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { Check, ImagePlus, Plus, StickyNote } from 'lucide-react';
 import clsx from 'clsx';
 import { useWorkspace } from '@/features/workspace/WorkspaceContext';
-import { loadDocument, type DecryptedDocument } from '@/lib/db/repo';
+import { loadDocument, placeDocument, saveDocumentContent, type DecryptedDocument } from '@/lib/db/repo';
 import { ModuleHeader } from '@/features/library/LibraryUI';
 
 type CardSize = 's' | 'm' | 'l';
@@ -64,17 +64,22 @@ function bySort(a: DecryptedDocument, b: DecryptedDocument): number {
 }
 
 export function CorkboardPage() {
-  const { project, docs, key, addDoc, moveDoc, selectDoc, ensureDocsTitles } = useWorkspace();
+  const { project, docs, key, addDoc, moveDoc, selectDoc, ensureDocsTitles, reloadDocs, markSyncing } =
+    useWorkspace();
   const projectId = project?.id ?? '';
 
   const [containerId, setContainerId] = useState<string>('root');
   const [cards, setCards] = useState<CardData[]>([]);
   const [selected, setSelected] = useState<string | null>(null);
+  const [editingCard, setEditingCard] = useState<CardData | null>(null);
+  const [synopsisDraft, setSynopsisDraft] = useState('');
   const [dragId, setDragId] = useState<string | null>(null);
-  const [overId, setOverId] = useState<string | null>(null);
+  const [dropBeforeId, setDropBeforeId] = useState<string | null>(null);
+  const [dropActive, setDropActive] = useState(false);
   const [size, setSize] = useState<CardSize>('m');
   const [background, setBackground] = useState('cork');
   const [bgImage, setBgImage] = useState<string | null>(null);
+  const gridRef = useRef<HTMLDivElement | null>(null);
   const fileRef = useRef<HTMLInputElement | null>(null);
 
   // 每个作品单独记住卡片尺寸与背景
@@ -172,28 +177,54 @@ export function CorkboardPage() {
     return BACKGROUNDS.find((item) => item.key === background)?.style ?? BACKGROUNDS[0].style;
   }, [background, bgImage]);
 
-  async function dropOn(target: DecryptedDocument | null) {
+  /**
+   * 根据指针位置算出“插到哪张卡前面”。
+   * 按 flex 换行的阅读顺序判断：指针在某行内且位于卡片左半 → 插到这张卡前；
+   * 指针在某行上方 → 插到这一行第一张卡前；都不满足则返回 null（排到最后）。
+   */
+  function computeDropBeforeId(clientX: number, clientY: number, draggedId: string): string | null {
+    const nodes = gridRef.current
+      ? Array.from(gridRef.current.querySelectorAll<HTMLElement>('[data-card-id]'))
+      : [];
+    for (const node of nodes) {
+      const id = node.getAttribute('data-card-id');
+      if (!id || id === draggedId) continue;
+      const rect = node.getBoundingClientRect();
+      if (clientY < rect.top) return id;
+      if (clientY <= rect.bottom && clientX < rect.left + rect.width / 2) return id;
+    }
+    return null;
+  }
+
+  // 松手时按当前指针位置重排，而不是只认“正好落在某张卡上”
+  async function applyDrop(clientX: number, clientY: number) {
     const id = dragId;
     setDragId(null);
-    setOverId(null);
+    setDropBeforeId(null);
+    setDropActive(false);
     if (!id) return;
-    const dragged = docs.find((doc) => doc.id === id);
-    if (!dragged) return;
-    if (!target) {
-      // 拖到空白处：排到当前容器末尾
-      await moveDoc(id, containerId === 'root' ? null : containerId, null);
-      return;
-    }
-    if (id === target.id) return;
-    if (dragged.type === 'scene') {
-      if (target.type === 'chapter') return moveDoc(id, target.id, null);
-      if (target.type === 'scene') return moveDoc(id, target.parentId, target.id);
-    } else if (dragged.type === 'chapter') {
-      if (target.type === 'part') return moveDoc(id, target.id, null);
-      if (target.type === 'chapter' && target.parentId === dragged.parentId) {
-        return moveDoc(id, target.parentId, target.id);
-      }
-    }
+    const beforeId = computeDropBeforeId(clientX, clientY, id);
+    const ids = cards.map((card) => card.doc.id).filter((cardId) => cardId !== id);
+    const index = beforeId ? ids.indexOf(beforeId) : -1;
+    if (index >= 0) ids.splice(index, 0, id);
+    else ids.push(id);
+    const parentId = containerId === 'root' ? null : containerId;
+    await placeDocument(id, parentId, ids);
+    await reloadDocs();
+    markSyncing();
+  }
+
+  // 双击卡片编辑梗概：写回文档 meta.synopsis，不改动正文
+  async function saveSynopsis() {
+    const card = editingCard;
+    if (!card || !key) return;
+    const loaded = await loadDocument(key, card.doc.id);
+    const meta = { ...(loaded?.meta ?? {}), synopsis: synopsisDraft.trim() };
+    await saveDocumentContent(key, { id: card.doc.id, content: loaded?.content ?? '', meta });
+    const nextSynopsis = meta.synopsis;
+    setCards((prev) => prev.map((item) => (item.doc.id === card.doc.id ? { ...item, synopsis: nextSynopsis } : item)));
+    setEditingCard(null);
+    markSyncing();
   }
 
   function pickImage(file: File) {
@@ -330,10 +361,23 @@ export function CorkboardPage() {
         className="min-h-0 flex-1 overflow-y-auto"
         style={bgStyle}
         onClick={() => setSelected(null)}
-        onDragOver={(event) => event.preventDefault()}
-        onDrop={(event) => {
+        onDragOver={(event) => {
+          if (!dragId) return;
           event.preventDefault();
-          void dropOn(null);
+          event.dataTransfer.dropEffect = 'move';
+          setDropActive(true);
+          setDropBeforeId(computeDropBeforeId(event.clientX, event.clientY, dragId));
+        }}
+        onDragLeave={(event) => {
+          if (!event.currentTarget.contains(event.relatedTarget as Node)) {
+            setDropBeforeId(null);
+            setDropActive(false);
+          }
+        }}
+        onDrop={(event) => {
+          if (!dragId) return;
+          event.preventDefault();
+          void applyDrop(event.clientX, event.clientY);
         }}
       >
         <div className="mx-auto max-w-[1180px] px-5 py-6">
@@ -344,44 +388,40 @@ export function CorkboardPage() {
               <p className="mt-1 text-[11px] text-white/60">新建{newType === 'scene' ? '场景' : '章节'}，或切换到其他文件夹</p>
             </div>
           ) : (
-            <div className="flex flex-wrap items-start gap-4">
+            <div ref={gridRef} className="flex flex-wrap items-start gap-4">
               {cards.map((card, index) => {
                 const isSelected = selected === card.doc.id;
-                const isOver = overId === card.doc.id && dragId && dragId !== card.doc.id;
+                const isDropBefore = dropActive && dropBeforeId === card.doc.id;
                 return (
                   <div
                     key={card.doc.id}
+                    data-card-id={card.doc.id}
                     draggable
                     onDragStart={(event) => {
                       setDragId(card.doc.id);
+                      setDropBeforeId(null);
+                      setDropActive(false);
                       event.dataTransfer.setData('text/plain', card.doc.id);
                       event.dataTransfer.effectAllowed = 'move';
                     }}
                     onDragEnd={() => {
                       setDragId(null);
-                      setOverId(null);
-                    }}
-                    onDragOver={(event) => {
-                      event.preventDefault();
-                      event.stopPropagation();
-                      setOverId(card.doc.id);
-                    }}
-                    onDragLeave={() => setOverId((prev) => (prev === card.doc.id ? null : prev))}
-                    onDrop={(event) => {
-                      event.preventDefault();
-                      event.stopPropagation();
-                      void dropOn(card.doc);
+                      setDropBeforeId(null);
+                      setDropActive(false);
                     }}
                     onClick={(event) => {
                       event.stopPropagation();
                       setSelected(card.doc.id);
                     }}
-                    onDoubleClick={() => selectDoc(card.doc.id)}
+                    onDoubleClick={() => {
+                      setEditingCard(card);
+                      setSynopsisDraft(card.synopsis);
+                    }}
                     className={clsx(
                       'group relative cursor-pointer select-none rounded-sm border bg-[#fffdf8] px-3 pb-2.5 pt-5 shadow-[0_2px_6px_rgba(60,40,15,0.28)] transition-all',
                       SIZE_CLASS[size],
                       isSelected ? 'border-brand ring-2 ring-brand/30' : 'border-black/10 hover:-translate-y-0.5',
-                      isOver && 'ring-2 ring-[#3f7d5c] ring-offset-1',
+                      isDropBefore && 'ring-2 ring-brand ring-offset-1',
                       dragId === card.doc.id && 'opacity-50',
                     )}
                   >
@@ -425,29 +465,47 @@ export function CorkboardPage() {
               })}
 
               <div
-                onDragOver={(event) => {
-                  event.preventDefault();
-                  event.stopPropagation();
-                  setOverId('__end__');
-                }}
-                onDragLeave={() => setOverId((prev) => (prev === '__end__' ? null : prev))}
-                onDrop={(event) => {
-                  event.preventDefault();
-                  event.stopPropagation();
-                  void dropOn(null);
-                }}
                 className={clsx(
-                  'flex min-h-[96px] items-center justify-center rounded-sm border border-dashed border-white/45 text-[11px] text-white/70',
+                  'pointer-events-none flex min-h-[96px] items-center justify-center rounded-sm border border-dashed border-white/45 text-[11px] text-white/70',
                   SIZE_CLASS[size],
-                  overId === '__end__' && 'bg-white/15',
+                  dropActive && dropBeforeId === null && 'bg-white/15',
                 )}
               >
-                拖到这里排到最后
+                {dragId ? '松手可排到最后' : '拖动卡片调整顺序'}
               </div>
             </div>
           )}
         </div>
       </div>
+
+      {editingCard && (
+        <div
+          className="fixed inset-0 z-[80] flex items-center justify-center bg-black/40 p-4"
+          onClick={() => setEditingCard(null)}
+        >
+          <div
+            className="w-full max-w-[420px] rounded-xl border border-line bg-surface p-4 shadow-xl"
+            onClick={(event) => event.stopPropagation()}
+          >
+            <div className="text-[12px] text-faint">梗概 · {editingCard.doc.title || '未命名'}</div>
+            <textarea
+              className="mt-2 h-40 w-full resize-none rounded-md border border-line bg-white px-3 py-2 text-[13px] leading-6 text-ink outline-none focus:border-[#b9b1f0]"
+              value={synopsisDraft}
+              onChange={(event) => setSynopsisDraft(event.target.value)}
+              placeholder="写这一场的梗概，只显示在软木板上，不会出现在正文里"
+              autoFocus
+            />
+            <div className="mt-3 flex justify-end gap-2">
+              <button type="button" className="btn" onClick={() => setEditingCard(null)}>
+                取消
+              </button>
+              <button type="button" className="btn btn-primary" onClick={() => void saveSynopsis()}>
+                保存
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
