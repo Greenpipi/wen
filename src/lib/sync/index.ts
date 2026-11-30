@@ -194,6 +194,10 @@ function logPayload(row: LocalWritingLog) {
   return { ...rest, id: stableUuid(row.id), user_id: owner_id, source: 'editor' };
 }
 
+function relationshipTypeId(projectId: string, category: string) {
+  return stableUuid(`${projectId}:reltype:${category}`);
+}
+
 function relationshipPayload(row: LocalRelationship) {
   return {
     id: row.id,
@@ -201,11 +205,10 @@ function relationshipPayload(row: LocalRelationship) {
     owner_id: row.owner_id,
     from_character_id: row.from_character_id,
     to_character_id: row.to_character_id,
+    type_id: relationshipTypeId(row.project_id, row.category_ct ?? 'other'),
     label_ct: row.label_ct,
-    category_ct: row.category_ct,
     notes_ct: row.notes_ct,
     metrics_ct: row.metrics_ct,
-    is_directed: row.is_directed === 1,
     created_at: row.created_at,
     updated_at: row.updated_at,
     deleted_at: row.deleted_at,
@@ -353,7 +356,6 @@ export async function pullProjectLibrary(ownerId: string, projectId: string): Pr
     { local: 'foreshadows', remote: 'foreshadows' },
     { local: 'boards', remote: 'boards' },
     { local: 'writingPlans', remote: 'writing_plans' },
-    { local: 'relationships', remote: 'relationships' },
     { local: 'characterAliases', remote: 'character_aliases' },
     { local: 'writingPlanItems', remote: 'writing_plan_items' },
   ];
@@ -366,6 +368,28 @@ export async function pullProjectLibrary(ownerId: string, projectId: string): Pr
       .eq('owner_id', ownerId);
     if (error || !data) continue;
     changed += await mergeTable(entry.local, data);
+  }
+
+  // 人物关系：云端用 type_id 关联关系类型，本地只有 category，需要按类型表映射回来
+  const { data: relTypes } = await supabase
+    .from('relationship_types')
+    .select('id, category_ct')
+    .eq('owner_id', ownerId);
+  const categoryByType = new Map<string, string>((relTypes ?? []).map((row) => [row.id as string, row.category_ct as string]));
+  const { data: rels, error: relError } = await supabase
+    .from('relationships')
+    .select('*')
+    .eq('project_id', projectId)
+    .eq('owner_id', ownerId);
+  if (!relError && rels) {
+    changed += await mergeTable(
+      'relationships',
+      rels.map((row) => ({
+        ...row,
+        category_ct: categoryByType.get(row.type_id as string) ?? 'other',
+        is_directed: 1,
+      })),
+    );
   }
 
   // 番外关联：既能是主文，也能是番外，按 owner 全量拉取
@@ -420,6 +444,7 @@ export async function pushDirty(ownerId: string): Promise<number> {
   const documents = (await db.documents.where('owner_id').equals(ownerId).toArray()).filter((row) => row.dirty === 1);
 
   let pushed = 0;
+  const failures: string[] = [];
 
   if (projects.length) {
     const { error } = await supabase.from('projects').upsert(projects.map(projectPayload));
@@ -491,26 +516,44 @@ export async function pushDirty(ownerId: string): Promise<number> {
     pushed += logs.length;
   }
 
-  // 以下新表需要先执行 0002 迁移；迁移前推送失败时跳过，不阻塞其余同步。
+  // 以下表单独失败时记录原因并继续，最后统一汇报，避免一张表卡死全部同步。
   const aliases = (await db.characterAliases.where('owner_id').equals(ownerId).toArray()).filter((row) => row.dirty === 1);
   if (aliases.length) {
     try {
       await pushRows('character_aliases', aliases, aliasPayload);
       await db.characterAliases.bulkPut(aliases.map((row) => ({ ...row, dirty: 0 })));
       pushed += aliases.length;
-    } catch {
-      /* 等待迁移 */
+    } catch (error) {
+      failures.push(`character_aliases: ${error instanceof Error ? error.message : String(error)}`);
     }
   }
 
   const relationships = (await db.relationships.where('owner_id').equals(ownerId).toArray()).filter((row) => row.dirty === 1);
   if (relationships.length) {
     try {
+      const types = new Map<string, { id: string; project_id: string; owner_id: string; category: string }>();
+      for (const row of relationships) {
+        const category = row.category_ct ?? 'other';
+        const id = relationshipTypeId(row.project_id, category);
+        types.set(id, { id, project_id: row.project_id, owner_id: row.owner_id, category });
+      }
+      const { error: typeError } = await supabase.from('relationship_types').upsert(
+        [...types.values()].map((type) => ({
+          id: type.id,
+          project_id: type.project_id,
+          owner_id: type.owner_id,
+          label_ct: type.category,
+          category_ct: type.category,
+          is_directed: true,
+          updated_at: new Date().toISOString(),
+        })),
+      );
+      if (typeError) throw new Error(`relationship_types: ${typeError.message}`);
       await pushRows('relationships', relationships, relationshipPayload);
       await db.relationships.bulkPut(relationships.map((row) => ({ ...row, dirty: 0 })));
       pushed += relationships.length;
-    } catch {
-      /* 等待迁移 */
+    } catch (error) {
+      failures.push(`relationships: ${error instanceof Error ? error.message : String(error)}`);
     }
   }
 
@@ -520,8 +563,8 @@ export async function pushDirty(ownerId: string): Promise<number> {
       await pushRows('writing_plan_items', planItems, planItemPayload);
       await db.writingPlanItems.bulkPut(planItems.map((row) => ({ ...row, dirty: 0 })));
       pushed += planItems.length;
-    } catch {
-      /* 等待迁移 */
+    } catch (error) {
+      failures.push(`writing_plan_items: ${error instanceof Error ? error.message : String(error)}`);
     }
   }
 
@@ -531,8 +574,8 @@ export async function pushDirty(ownerId: string): Promise<number> {
       await pushRows('project_links', projectLinks, projectLinkPayload);
       await db.projectLinks.bulkPut(projectLinks.map((row) => ({ ...row, dirty: 0 })));
       pushed += projectLinks.length;
-    } catch {
-      /* 等待迁移 */
+    } catch (error) {
+      failures.push(`project_links: ${error instanceof Error ? error.message : String(error)}`);
     }
   }
 
@@ -542,11 +585,12 @@ export async function pushDirty(ownerId: string): Promise<number> {
       await pushRows('inspiration_usages', usages, usagePayload);
       await db.inspirationUsages.bulkPut(usages.map((row) => ({ ...row, dirty: 0 })));
       pushed += usages.length;
-    } catch {
-      /* 等待迁移 */
+    } catch (error) {
+      failures.push(`inspiration_usages: ${error instanceof Error ? error.message : String(error)}`);
     }
   }
 
+  if (failures.length) throw new Error(failures.join('；'));
   return pushed;
 }
 
