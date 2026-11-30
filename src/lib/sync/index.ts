@@ -167,7 +167,7 @@ function planPayload(row: LocalWritingPlan) {
 }
 
 function logPayload(row: LocalWritingLog) {
-  const { owner_id, ...rest } = row;
+  const { owner_id, dirty: _dirty, ...rest } = row;
   return { ...rest, user_id: owner_id, source: 'editor' };
 }
 

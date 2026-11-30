@@ -28,7 +28,7 @@ import { createAnnotation, createForeshadow, listAnnotationsForDocument, listCha
 import { buildSuggestItems, computeSuggest, SLASH_COMMANDS, type SuggestItem, type SuggestState } from '@/features/workspace/suggestions';
 import { createAnnotationExtension } from '@/features/workspace/annotationExtension';
 import { createPageLinkExtension } from '@/features/workspace/pageLinkExtension';
-import { countWords, readingMinutes } from '@/lib/text/wordCount';
+import { countWords } from '@/lib/text/wordCount';
 import { readScroll, restoreScroll, writeScroll } from '@/lib/scrollMemory';
 import { ContinuousEditor } from '@/features/workspace/ContinuousEditor';
 import { SaveBadge } from '@/features/workspace/PageHeader';
@@ -443,11 +443,9 @@ export function EditorPane() {
       </div>
       )}
 
-      <div className="flex items-center justify-between border-t border-line px-4 py-1.5 text-[11px] text-faint md:px-8">
+      <div className="sticky bottom-0 z-20 flex items-center justify-between border-t border-line bg-surface px-4 py-1.5 text-[11px] text-faint md:px-8">
         <span className="inline-flex items-center gap-2">
           <span>{current.wordCount.toLocaleString('zh-CN')} 字</span>
-          <span className="text-line">·</span>
-          <span>约 {readingMinutes(current.wordCount)} 分钟</span>
           {selectionWords > 0 && (
             <>
               <span className="text-line">·</span>
