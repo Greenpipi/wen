@@ -333,6 +333,10 @@ class WenDatabase extends Dexie {
       documentVersions: 'id, document_id, project_id, owner_id, created_at',
       boardVersions: 'id, board_id, project_id, owner_id, created_at',
     });
+    // 同步推送按 owner_id 查询文档；此前该字段没有索引，导致 pushDirty 直接抛错、云端永远收不到稿件
+    this.version(6).stores({
+      documents: 'id, project_id, owner_id, parent_id, sort_order, updated_at, deleted_at',
+    });
   }
 }
 
