@@ -36,6 +36,8 @@ import { createProject } from '@/lib/db/repo';
 import type { DecryptedDocument } from '@/lib/db/repo';
 import { schedulePush } from '@/lib/sync';
 import { SettingsPopover } from '@/features/settings/SettingsPopover';
+import { useConfirm } from '@/components/ui/ConfirmProvider';
+import { Tooltip } from '@/components/ui/Tooltip';
 
 interface SidebarProps {
   mobileOpen: boolean;
@@ -97,6 +99,7 @@ interface DragState {
 }
 
 export function Sidebar({ mobileOpen, mobileMode, onClose }: SidebarProps) {
+  const confirm = useConfirm();
   const { project, projects, docs, current, addDoc, removeDoc, moveDoc, renameDoc, switchProject, deleteProject, renameProject, selectDoc, loading, ensureDocsTitles } = useWorkspace();
   const { ownerId, session, signOut, leaveLocalMode, localMode } = useAuth();
   const { mk, lock } = useVault();
@@ -333,7 +336,15 @@ export function Sidebar({ mobileOpen, mobileMode, onClose }: SidebarProps) {
   }
 
   async function removeProject(id: string, title: string) {
-    if (!window.confirm(`删除作品“${title}”？其中的正文、设定和资料会一起删除，无法恢复。`)) return;
+    if (
+      !(await confirm({
+        title: `删除作品「${title}」？`,
+        description: '其中的正文、设定和资料会一起删除，无法恢复。',
+        confirmLabel: '删除',
+        danger: true,
+      }))
+    )
+      return;
     setSwitcherOpen(false);
     await deleteProject(id);
   }
@@ -406,40 +417,51 @@ export function Sidebar({ mobileOpen, mobileMode, onClose }: SidebarProps) {
         {!isEditing && (
           <span className="flex items-center gap-0.5 opacity-0 transition-opacity group-hover:opacity-100">
             {(doc.type === 'part' || doc.type === 'chapter') && (
+              <Tooltip label={doc.type === 'part' ? '新建章节' : '新建场景'}>
+                <button
+                  type="button"
+                  className="flex h-5 w-5 items-center justify-center rounded hover:bg-black/5"
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    void addDoc(doc.id, doc.type === 'part' ? 'chapter' : 'scene');
+                  }}
+                >
+                  <Plus size={12} />
+                </button>
+              </Tooltip>
+            )}
+            <Tooltip label="重命名">
               <button
                 type="button"
-                title={doc.type === 'part' ? '新建章节' : '新建场景'}
                 className="flex h-5 w-5 items-center justify-center rounded hover:bg-black/5"
                 onClick={(event) => {
                   event.stopPropagation();
-                  void addDoc(doc.id, doc.type === 'part' ? 'chapter' : 'scene');
+                  startRename(doc);
                 }}
               >
-                <Plus size={12} />
+                <Pencil size={11} />
               </button>
-            )}
-            <button
-              type="button"
-              title="重命名"
-              className="flex h-5 w-5 items-center justify-center rounded hover:bg-black/5"
-              onClick={(event) => {
-                event.stopPropagation();
-                startRename(doc);
-              }}
-            >
-              <Pencil size={11} />
-            </button>
-            <button
-              type="button"
-              title="删除"
-              className="flex h-5 w-5 items-center justify-center rounded text-[#9a9188] hover:bg-black/5 hover:text-danger"
-              onClick={(event) => {
-                event.stopPropagation();
-                if (window.confirm(`删除“${doc.title || '这一项'}”及其子项？`)) void removeDoc(doc.id);
-              }}
-            >
-              <Trash2 size={11} />
-            </button>
+            </Tooltip>
+            <Tooltip label="删除">
+              <button
+                type="button"
+                className="flex h-5 w-5 items-center justify-center rounded text-[#9a9188] hover:bg-black/5 hover:text-danger"
+                onClick={async (event) => {
+                  event.stopPropagation();
+                  if (
+                    await confirm({
+                      title: `删除「${doc.title || '这一项'}」？`,
+                      description: '该项下的子项也会一起删除。',
+                      confirmLabel: '删除',
+                      danger: true,
+                    })
+                  )
+                    void removeDoc(doc.id);
+                }}
+              >
+                <Trash2 size={11} />
+              </button>
+            </Tooltip>
           </span>
         )}
       </div>
@@ -615,14 +637,15 @@ export function Sidebar({ mobileOpen, mobileMode, onClose }: SidebarProps) {
         <nav className={clsx('space-y-0.5 px-2 pt-1', mobileMode === 'more' && 'hidden md:block')}>
           <div className="flex items-center justify-between px-2 pb-1 pt-2">
             <span className="text-[10px] font-medium uppercase tracking-wider text-faint">正文</span>
-            <button
-              type="button"
-              title="新建一卷"
-              className="flex h-5 w-5 items-center justify-center rounded text-[#9a9188] hover:bg-black/5"
-              onClick={() => void addDoc(null, 'part')}
-            >
-              <Plus size={12} />
-            </button>
+            <Tooltip label="新建一卷">
+              <button
+                type="button"
+                className="flex h-5 w-5 items-center justify-center rounded text-[#9a9188] hover:bg-black/5"
+                onClick={() => void addDoc(null, 'part')}
+              >
+                <Plus size={12} />
+              </button>
+            </Tooltip>
           </div>
           <div
             className={clsx(
@@ -699,25 +722,35 @@ export function Sidebar({ mobileOpen, mobileMode, onClose }: SidebarProps) {
             <span className="min-w-0 flex-1 truncate">
               {session ? '端到端加密 · 云端同步' : '端到端加密 · 仅本地'}
             </span>
-            <button type="button" title="锁定" className="rounded p-1 hover:bg-black/5" onClick={lock}>
-              <Lock size={13} />
-            </button>
-            <button
-              type="button"
-              title={localMode ? '退出本地试用' : '退出登录'}
-              className="rounded p-1 hover:bg-black/5"
-              onClick={() => {
-                if (localMode) {
-                  leaveLocalMode();
-                  return;
-                }
-                if (window.confirm('退出登录？本机稿件仍保留，重新登录后可继续。')) {
-                  void signOut();
-                }
-              }}
-            >
-              <MoreHorizontal size={14} />
-            </button>
+            <Tooltip label="锁定">
+              <button type="button" className="rounded p-1 hover:bg-black/5" onClick={lock} aria-label="锁定">
+                <Lock size={13} />
+              </button>
+            </Tooltip>
+            <Tooltip label={localMode ? '退出本地试用' : '退出登录'}>
+              <button
+                type="button"
+                className="rounded p-1 hover:bg-black/5"
+                aria-label={localMode ? '退出本地试用' : '退出登录'}
+                onClick={async () => {
+                  if (localMode) {
+                    leaveLocalMode();
+                    return;
+                  }
+                  if (
+                    await confirm({
+                      title: '退出登录？',
+                      description: '本机稿件仍保留，重新登录后可继续。',
+                      confirmLabel: '退出',
+                    })
+                  ) {
+                    void signOut();
+                  }
+                }}
+              >
+                <MoreHorizontal size={14} />
+              </button>
+            </Tooltip>
           </div>
           <div className="px-1 pt-1 text-[10px] text-faint">版本 {__BUILD_ID__}</div>
         </div>

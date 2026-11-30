@@ -1,8 +1,10 @@
 import { useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { format } from 'date-fns';
 import { Loader2, RotateCcw, Trash2, X } from 'lucide-react';
 import clsx from 'clsx';
 import { useWorkspace } from '@/features/workspace/WorkspaceContext';
+import { useConfirm } from '@/components/ui/ConfirmProvider';
 import { deleteVersion, getVersionContent, listVersions, type DecryptedVersion } from '@/lib/db/library';
 
 interface PreviewState {
@@ -13,6 +15,7 @@ interface PreviewState {
 
 export function VersionHistory({ open, onClose }: { open: boolean; onClose: () => void }) {
   const { current, key, restoreDocVersion } = useWorkspace();
+  const confirm = useConfirm();
   const [list, setList] = useState<DecryptedVersion[]>([]);
   const [active, setActive] = useState<PreviewState | null>(null);
   const [loading, setLoading] = useState(false);
@@ -43,7 +46,14 @@ export function VersionHistory({ open, onClose }: { open: boolean; onClose: () =
 
   async function restore() {
     if (!active) return;
-    if (!window.confirm('恢复到这个版本？当前内容会先存为一份“恢复前”快照。')) return;
+    if (
+      !(await confirm({
+        title: '恢复到这个版本？',
+        description: '当前内容会先存为一份「恢复前」快照。',
+        confirmLabel: '恢复',
+      }))
+    )
+      return;
     setBusy(true);
     try {
       await restoreDocVersion(active.id);
@@ -54,7 +64,7 @@ export function VersionHistory({ open, onClose }: { open: boolean; onClose: () =
   }
 
   async function remove(id: string) {
-    if (!window.confirm('删除这份快照？')) return;
+    if (!(await confirm({ title: '删除这份快照？', confirmLabel: '删除', danger: true }))) return;
     await deleteVersion(id);
     setList((prev) => prev.filter((item) => item.id !== id));
     if (active?.id === id) setActive(null);
@@ -62,8 +72,8 @@ export function VersionHistory({ open, onClose }: { open: boolean; onClose: () =
 
   if (!open) return null;
 
-  return (
-    <div className="fixed inset-0 z-[58] flex justify-end bg-black/25" onClick={onClose}>
+  return createPortal(
+    <div className="fixed inset-0 z-[80] flex justify-end bg-black/25" onClick={onClose}>
       <aside
         className="wen-fade flex h-full w-[92%] max-w-[420px] flex-col border-l border-line bg-white shadow-2xl"
         onClick={(event) => event.stopPropagation()}
@@ -155,6 +165,7 @@ export function VersionHistory({ open, onClose }: { open: boolean; onClose: () =
           </footer>
         )}
       </aside>
-    </div>
+    </div>,
+    document.body,
   );
 }

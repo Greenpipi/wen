@@ -18,6 +18,8 @@ import {
 import { getBoardVersionScene, listBoardVersions, snapshotBoard } from '@/lib/db/extras';
 import { EmptyState, EncryptedTag, ModuleBody, ModuleHeader } from '@/features/library/LibraryUI';
 import { TimelineView } from '@/features/library/TimelineView';
+import { useConfirm } from '@/components/ui/ConfirmProvider';
+import { Tooltip } from '@/components/ui/Tooltip';
 
 const Excalidraw = lazy(async () => {
   const mod = await import('@excalidraw/excalidraw');
@@ -33,6 +35,7 @@ function formatVersionTime(iso: string): string {
 export function BoardsPage() {
   const { project, key, markSyncing } = useWorkspace();
   const { ownerId } = useAuth();
+  const confirm = useConfirm();
   const [list, setList] = useState<DecryptedBoard[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [scene, setScene] = useState<BoardScene | null>(null);
@@ -297,7 +300,7 @@ export function BoardsPage() {
   }
 
   async function removeBoard(id: string) {
-    if (!window.confirm('删除这张画板？')) return;
+    if (!(await confirm({ title: '删除这张画板？', confirmLabel: '删除', danger: true }))) return;
     if (boardIdRef.current === id) {
       if (timer.current) {
         window.clearTimeout(timer.current);
@@ -334,7 +337,14 @@ export function BoardsPage() {
     if (!key || !selectedId || !project) return;
     const target = await getBoardVersionScene(key, versionId);
     if (!target) return;
-    if (!window.confirm('恢复到这一版？恢复前会先把当前画板存一份快照。')) return;
+    if (
+      !(await confirm({
+        title: '恢复到这一版？',
+        description: '恢复前会先把当前画板存一份快照。',
+        confirmLabel: '恢复',
+      }))
+    )
+      return;
     setRestoring(true);
     try {
       const current = sceneRef.current;
@@ -450,22 +460,26 @@ export function BoardsPage() {
         actions={
           <>
             <div className="flex overflow-hidden rounded-md border border-line">
-              <button
-                type="button"
-                title="画板"
-                className={view === 'board' ? 'flex h-7 w-7 items-center justify-center bg-ink text-white' : 'flex h-7 w-7 items-center justify-center text-muted'}
-                onClick={() => setView('board')}
-              >
-                <PenTool size={13} />
-              </button>
-              <button
-                type="button"
-                title="时间线"
-                className={view === 'timeline' ? 'flex h-7 w-7 items-center justify-center bg-ink text-white' : 'flex h-7 w-7 items-center justify-center text-muted'}
-                onClick={() => setView('timeline')}
-              >
-                <Clock size={13} />
-              </button>
+              <Tooltip label="画板">
+                <button
+                  type="button"
+                  aria-label="画板"
+                  className={view === 'board' ? 'flex h-7 w-7 items-center justify-center bg-ink text-white' : 'flex h-7 w-7 items-center justify-center text-muted'}
+                  onClick={() => setView('board')}
+                >
+                  <PenTool size={13} />
+                </button>
+              </Tooltip>
+              <Tooltip label="时间线">
+                <button
+                  type="button"
+                  aria-label="时间线"
+                  className={view === 'timeline' ? 'flex h-7 w-7 items-center justify-center bg-ink text-white' : 'flex h-7 w-7 items-center justify-center text-muted'}
+                  onClick={() => setView('timeline')}
+                >
+                  <Clock size={13} />
+                </button>
+              </Tooltip>
             </div>
             {view === 'board' && selectedId && (
               <button className="btn" onClick={() => void autoLayout()}>
@@ -541,14 +555,16 @@ export function BoardsPage() {
                   onBlur={(event) => void commitTitle(event.target.value)}
                 />
                 <span className="text-[10px] text-faint">自动保存</span>
-                <button
-                  type="button"
-                  title="删除画板"
-                  className="rounded p-1 text-[#9a9188] hover:bg-black/5 hover:text-danger"
-                  onClick={() => selectedId && void removeBoard(selectedId)}
-                >
-                  <Trash2 size={13} />
-                </button>
+                <Tooltip label="删除画板">
+                  <button
+                    type="button"
+                    aria-label="删除画板"
+                    className="rounded p-1 text-[#9a9188] hover:bg-black/5 hover:text-danger"
+                    onClick={() => selectedId && void removeBoard(selectedId)}
+                  >
+                    <Trash2 size={13} />
+                  </button>
+                </Tooltip>
               </div>
               <div className="flex flex-wrap items-center gap-1.5 border-b border-line px-4 py-1.5">
                 <span className="text-[10px] text-faint">角色托盘</span>

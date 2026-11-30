@@ -11,6 +11,7 @@ import {
   type DecryptedProjectLink,
 } from '@/lib/db/extras';
 import { EmptyState, EncryptedTag, ModuleBody, ModuleHeader } from '@/features/library/LibraryUI';
+import { Select } from '@/components/ui/Select';
 
 export function ExtrasPage() {
   const { project, projects, docs, key, switchProject, markSyncing } = useWorkspace();
@@ -143,29 +144,41 @@ export function ExtrasPage() {
           <section className="mt-4 rounded-lg border border-line bg-white p-4">
             <h2 className="text-[13px] font-medium text-ink">添加关联锚点</h2>
             <div className="mt-3 flex flex-wrap items-center gap-1.5">
-              <select className="input h-7 w-auto py-0 text-[11px]" value={linkExtra} onChange={(event) => setLinkExtra(event.target.value)}>
-                <option value="">选择番外</option>
-                {extras.map((extra) => (
-                  <option key={extra.id} value={extra.id}>
-                    {extra.title}
-                  </option>
-                ))}
-              </select>
-              <select className="input h-7 w-auto py-0 text-[11px]" value={linkType} onChange={(event) => setLinkType(event.target.value as 'document' | 'story_time')}>
-                <option value="document">关联章节</option>
-                <option value="story_time">时间节点</option>
-              </select>
+              <Select
+                size="sm"
+                className="min-w-[140px]"
+                value={linkExtra}
+                options={[
+                  { value: '', label: '选择番外' },
+                  ...extras.map((extra) => ({ value: extra.id, label: extra.title })),
+                ]}
+                onChange={(value) => setLinkExtra(value)}
+              />
+              <Select
+                size="sm"
+                className="min-w-[110px]"
+                value={linkType}
+                options={[
+                  { value: 'document', label: '关联章节' },
+                  { value: 'story_time', label: '时间节点' },
+                ]}
+                onChange={(value) => setLinkType(value as 'document' | 'story_time')}
+              />
               {linkType === 'document' ? (
-                <select className="input h-7 min-w-[140px] py-0 text-[11px]" value={linkDoc} onChange={(event) => setLinkDoc(event.target.value)}>
-                  <option value="">选择主文章节</option>
-                  {docs
-                    .filter((doc) => doc.type !== 'part')
-                    .map((doc) => (
-                      <option key={doc.id} value={doc.id}>
-                        {doc.title}
-                      </option>
-                    ))}
-                </select>
+                <Select
+                  size="sm"
+                  className="min-w-[140px]"
+                  value={linkDoc}
+                  searchable
+                  searchPlaceholder="搜索章节…"
+                  options={[
+                    { value: '', label: '选择主文章节' },
+                    ...docs
+                      .filter((doc) => doc.type !== 'part')
+                      .map((doc) => ({ value: doc.id, label: doc.title })),
+                  ]}
+                  onChange={(value) => setLinkDoc(value)}
+                />
               ) : (
                 <input
                   className="input h-7 w-[140px] py-0 text-[11px]"

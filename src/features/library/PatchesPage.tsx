@@ -11,6 +11,9 @@ import {
   type DecryptedAnnotation,
 } from '@/lib/db/library';
 import { EmptyState, EncryptedTag, ModuleBody, ModuleHeader, Pill } from '@/features/library/LibraryUI';
+import { Select } from '@/components/ui/Select';
+import { useConfirm } from '@/components/ui/ConfirmProvider';
+import { Tooltip } from '@/components/ui/Tooltip';
 
 const PRIORITY_LABEL = { low: '低', medium: '中', high: '高' } as const;
 const PRIORITY_STYLE = { low: 'text-faint', medium: 'text-[#a07a4a]', high: 'text-danger' } as const;
@@ -25,6 +28,7 @@ type Filter = 'open' | 'resolved' | 'wontfix' | 'all';
 export function PatchesPage() {
   const { project, docs, key, markSyncing, selectDoc } = useWorkspace();
   const { ownerId } = useAuth();
+  const confirm = useConfirm();
   const [list, setList] = useState<DecryptedAnnotation[]>([]);
   const [filter, setFilter] = useState<Filter>('open');
   const [view, setView] = useState<'list' | 'table'>('list');
@@ -87,7 +91,7 @@ export function PatchesPage() {
   }
 
   async function remove(item: DecryptedAnnotation) {
-    if (!window.confirm('删除这条补丁？')) return;
+    if (!(await confirm({ title: '删除这条补丁？', confirmLabel: '删除', danger: true }))) return;
     await deleteAnnotation(item.id);
     setList((prev) => prev.filter((row) => row.id !== item.id));
     markSyncing();
@@ -104,22 +108,26 @@ export function PatchesPage() {
         actions={
           <>
             <div className="flex overflow-hidden rounded-md border border-line">
-              <button
-                type="button"
-                title="列表视图"
-                className={view === 'list' ? 'flex h-7 w-7 items-center justify-center bg-ink text-white' : 'flex h-7 w-7 items-center justify-center text-muted'}
-                onClick={() => setView('list')}
-              >
-                <List size={13} />
-              </button>
-              <button
-                type="button"
-                title="表格视图"
-                className={view === 'table' ? 'flex h-7 w-7 items-center justify-center bg-ink text-white' : 'flex h-7 w-7 items-center justify-center text-muted'}
-                onClick={() => setView('table')}
-              >
-                <Table2 size={13} />
-              </button>
+              <Tooltip label="列表视图">
+                <button
+                  type="button"
+                  aria-label="列表视图"
+                  className={view === 'list' ? 'flex h-7 w-7 items-center justify-center bg-ink text-white' : 'flex h-7 w-7 items-center justify-center text-muted'}
+                  onClick={() => setView('list')}
+                >
+                  <List size={13} />
+                </button>
+              </Tooltip>
+              <Tooltip label="表格视图">
+                <button
+                  type="button"
+                  aria-label="表格视图"
+                  className={view === 'table' ? 'flex h-7 w-7 items-center justify-center bg-ink text-white' : 'flex h-7 w-7 items-center justify-center text-muted'}
+                  onClick={() => setView('table')}
+                >
+                  <Table2 size={13} />
+                </button>
+              </Tooltip>
             </div>
             <EncryptedTag />
             <button className="btn" onClick={() => setComposer((open) => !open)}>
@@ -132,27 +140,27 @@ export function PatchesPage() {
         {composer && (
           <div className="mb-5 rounded-lg border border-line bg-white p-4">
             <div className="mb-2 flex flex-wrap gap-2">
-              <select
-                className="input h-8 min-w-[160px] py-0 text-[12px]"
+              <Select
+                className="min-w-[160px]"
                 value={docId}
-                onChange={(event) => setDocId(event.target.value)}
-              >
-                <option value="">选择所属章节</option>
-                {docs.map((doc) => (
-                  <option key={doc.id} value={doc.id}>
-                    {doc.title}
-                  </option>
-                ))}
-              </select>
-              <select
-                className="input h-8 w-auto py-0 text-[12px]"
+                searchable
+                searchPlaceholder="搜索章节…"
+                options={[
+                  { value: '', label: '选择所属章节' },
+                  ...docs.map((doc) => ({ value: doc.id, label: doc.title })),
+                ]}
+                onChange={(value) => setDocId(value)}
+              />
+              <Select
+                className="min-w-[120px]"
                 value={priority}
-                onChange={(event) => setPriority(event.target.value as 'low' | 'medium' | 'high')}
-              >
-                <option value="low">优先级：低</option>
-                <option value="medium">优先级：中</option>
-                <option value="high">优先级：高</option>
-              </select>
+                options={[
+                  { value: 'low', label: '优先级：低' },
+                  { value: 'medium', label: '优先级：中' },
+                  { value: 'high', label: '优先级：高' },
+                ]}
+                onChange={(value) => setPriority(value as 'low' | 'medium' | 'high')}
+              />
             </div>
             <input
               className="input mb-2 h-9 text-[13px]"
@@ -221,17 +229,23 @@ export function PatchesPage() {
                         <td className="px-3 py-2">
                           <div className="flex items-center gap-1">
                             {item.status === 'open' ? (
-                              <button type="button" title="标记已处理" className="rounded p-1 text-[#5c9a78] hover:bg-black/5" onClick={() => void setStatus(item, 'resolved')}>
-                                <Check size={13} />
-                              </button>
+                              <Tooltip label="标记已处理">
+                                <button type="button" aria-label="标记已处理" className="rounded p-1 text-[#5c9a78] hover:bg-black/5" onClick={() => void setStatus(item, 'resolved')}>
+                                  <Check size={13} />
+                                </button>
+                              </Tooltip>
                             ) : (
-                              <button type="button" title="重新打开" className="rounded p-1 text-muted hover:bg-black/5" onClick={() => void setStatus(item, 'open')}>
-                                <RotateCcw size={13} />
-                              </button>
+                              <Tooltip label="重新打开">
+                                <button type="button" aria-label="重新打开" className="rounded p-1 text-muted hover:bg-black/5" onClick={() => void setStatus(item, 'open')}>
+                                  <RotateCcw size={13} />
+                                </button>
+                              </Tooltip>
                             )}
-                            <button type="button" title="删除" className="rounded p-1 text-[#9a9188] hover:bg-black/5 hover:text-danger" onClick={() => void remove(item)}>
-                              <Trash2 size={12} />
-                            </button>
+                            <Tooltip label="删除">
+                              <button type="button" aria-label="删除" className="rounded p-1 text-[#9a9188] hover:bg-black/5 hover:text-danger" onClick={() => void remove(item)}>
+                                <Trash2 size={12} />
+                              </button>
+                            </Tooltip>
                           </div>
                         </td>
                       </tr>
@@ -278,32 +292,38 @@ export function PatchesPage() {
                     </div>
                     <div className="flex shrink-0 items-center gap-1">
                       {item.status === 'open' ? (
-                        <button
-                          type="button"
-                          title="标记已处理"
-                          className="rounded p-1.5 text-[#5c9a78] hover:bg-black/5"
-                          onClick={() => void setStatus(item, 'resolved')}
-                        >
-                          <Check size={14} />
-                        </button>
+                        <Tooltip label="标记已处理">
+                          <button
+                            type="button"
+                            aria-label="标记已处理"
+                            className="rounded p-1.5 text-[#5c9a78] hover:bg-black/5"
+                            onClick={() => void setStatus(item, 'resolved')}
+                          >
+                            <Check size={14} />
+                          </button>
+                        </Tooltip>
                       ) : (
+                        <Tooltip label="重新打开">
+                          <button
+                            type="button"
+                            aria-label="重新打开"
+                            className="rounded p-1.5 text-muted hover:bg-black/5"
+                            onClick={() => void setStatus(item, 'open')}
+                          >
+                            <RotateCcw size={14} />
+                          </button>
+                        </Tooltip>
+                      )}
+                      <Tooltip label="删除">
                         <button
                           type="button"
-                          title="重新打开"
-                          className="rounded p-1.5 text-muted hover:bg-black/5"
-                          onClick={() => void setStatus(item, 'open')}
+                          aria-label="删除"
+                          className="rounded p-1.5 text-[#9a9188] hover:bg-black/5 hover:text-danger"
+                          onClick={() => void remove(item)}
                         >
-                          <RotateCcw size={14} />
+                          <Trash2 size={13} />
                         </button>
-                      )}
-                      <button
-                        type="button"
-                        title="删除"
-                        className="rounded p-1.5 text-[#9a9188] hover:bg-black/5 hover:text-danger"
-                        onClick={() => void remove(item)}
-                      >
-                        <Trash2 size={13} />
-                      </button>
+                      </Tooltip>
                     </div>
                   </div>
                 </div>

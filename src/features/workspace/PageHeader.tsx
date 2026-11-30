@@ -6,6 +6,7 @@ import { BookOpen, ChevronRight, History, Menu, SlidersHorizontal } from 'lucide
 import { useWorkspace } from '@/features/workspace/WorkspaceContext';
 import { SettingsPopover } from '@/features/settings/SettingsPopover';
 import { VersionHistory } from '@/features/workspace/VersionHistory';
+import { Tooltip } from '@/components/ui/Tooltip';
 
 const TYPE_LABEL: Record<string, string> = {
   part: '卷',
@@ -63,72 +64,77 @@ export function PageHeader({
   }
 
   return (
-    <div className="shrink-0 border-b border-line">
-      <div className="page-toolbar flex items-center gap-2 py-2">
-        <button
-          type="button"
-          className="rounded p-1 text-muted hover:bg-[#f2f0ec] md:hidden"
-          onClick={onOpenSidebar}
-        >
-          <Menu size={17} />
-        </button>
-        <div className="flex min-w-0 flex-1 items-center gap-1 text-[11px] text-faint">
-          <span className="truncate">{project?.title ?? '作品'}</span>
-          {parent && (
-            <>
-              <ChevronRight size={11} />
-              <span className="truncate">{parent.title}</span>
-            </>
+    <div className="relative shrink-0 border-b border-line">
+      <div className="mx-auto max-w-[760px] px-6 py-2 md:px-10">
+        <div className="page-column flex items-center gap-2">
+          <button
+            type="button"
+            className="rounded p-1 text-muted hover:bg-[#f2f0ec] md:hidden"
+            onClick={onOpenSidebar}
+            aria-label="打开目录"
+          >
+            <Menu size={17} />
+          </button>
+          <div className="flex min-w-0 flex-1 items-center gap-1 text-[11px] text-faint">
+            <span className="truncate">{project?.title ?? '作品'}</span>
+            {parent && (
+              <>
+                <ChevronRight size={11} />
+                <span className="truncate">{parent.title}</span>
+              </>
+            )}
+            {current && (
+              <>
+                <ChevronRight size={11} />
+                <span className="truncate text-muted">{current.title}</span>
+              </>
+            )}
+          </div>
+          <span className="hidden sm:inline-flex">
+            <SaveBadge />
+          </span>
+          {current && (current.type === 'scene' || current.type === 'chapter') && (
+            <button
+              type="button"
+              onClick={() => navigate(`/p/${current.projectId}/x/reading?doc=${current.id}`)}
+              className="inline-flex shrink-0 items-center gap-1 rounded px-1.5 py-1 text-[12px] text-muted hover:bg-[#f2f0ec]"
+            >
+              <BookOpen size={15} />
+              阅读
+            </button>
           )}
           {current && (
-            <>
-              <ChevronRight size={11} />
-              <span className="truncate text-muted">{current.title}</span>
-            </>
+            <Tooltip label="历史版本">
+              <button
+                type="button"
+                aria-label="历史版本"
+                className="rounded p-1 text-muted hover:bg-[#f2f0ec]"
+                onClick={() => setHistoryOpen(true)}
+              >
+                <History size={16} />
+              </button>
+            </Tooltip>
           )}
+          {current && (
+            <Tooltip label="场景属性">
+              <button
+                type="button"
+                aria-label="场景属性"
+                className="rounded p-1 text-muted hover:bg-[#f2f0ec] lg:hidden"
+                onClick={onOpenProperties}
+              >
+                <SlidersHorizontal size={16} />
+              </button>
+            </Tooltip>
+          )}
+          <SettingsPopover />
         </div>
-        <span className="hidden sm:inline-flex">
-          <SaveBadge />
-        </span>
-        {current && (current.type === 'scene' || current.type === 'chapter') && (
-          <button
-            type="button"
-            title="阅读本篇"
-            onClick={() => navigate(`/p/${current.projectId}/x/reading?doc=${current.id}`)}
-            className="inline-flex shrink-0 items-center gap-1 rounded px-1.5 py-1 text-[12px] text-muted hover:bg-[#f2f0ec]"
-          >
-            <BookOpen size={15} />
-            阅读
-          </button>
-        )}
-        {current && (
-          <button
-            type="button"
-            title="历史版本"
-            aria-label="历史版本"
-            className="rounded p-1 text-muted hover:bg-[#f2f0ec]"
-            onClick={() => setHistoryOpen(true)}
-          >
-            <History size={16} />
-          </button>
-        )}
-        {current && (
-          <button
-            type="button"
-            title="场景属性"
-            className="rounded p-1 text-muted hover:bg-[#f2f0ec] lg:hidden"
-            onClick={onOpenProperties}
-          >
-            <SlidersHorizontal size={16} />
-          </button>
-        )}
-        <SettingsPopover />
       </div>
       <VersionHistory open={historyOpen} onClose={() => setHistoryOpen(false)} />
 
       {current && (
-        <div className="px-6 pb-4 pt-2 md:px-10">
-          <div className="mx-auto max-w-[760px]">
+        <div className="mx-auto max-w-[760px] px-6 pb-4 pt-2 md:px-10">
+          <div className="page-column">
             <div className="mb-2 flex items-center gap-2 text-[11px] text-faint">
               <span className="rounded border border-line px-1.5 py-0.5">{TYPE_LABEL[current.type] ?? current.type}</span>
               <span>{current.wordCount.toLocaleString('zh-CN')} 字</span>

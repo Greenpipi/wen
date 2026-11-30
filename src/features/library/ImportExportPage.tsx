@@ -19,6 +19,7 @@ import {
 } from '@/lib/io';
 import { useWorkspace } from '@/features/workspace/WorkspaceContext';
 import { useAuth } from '@/features/auth/AuthContext';
+import { useConfirm } from '@/components/ui/ConfirmProvider';
 import {
   pullProjectDocuments,
   pullProjectLibrary,
@@ -52,6 +53,7 @@ function safeName(title: string): string {
 export function ImportExportPage() {
   const { project, docs, key, reloadDocs, markSyncing, ensureDocsTitles } = useWorkspace();
   const { ownerId } = useAuth();
+  const confirm = useConfirm();
   const [preview, setPreview] = useState<ImportedChapter[]>([]);
   const [sourceName, setSourceName] = useState('');
   const [busy, setBusy] = useState(false);
@@ -256,7 +258,14 @@ export function ImportExportPage() {
       }
       const payload = await decryptJson<BackupPayload>(key, wrapper.payload, `backup:${project.id}`);
       if (!payload || !Array.isArray(payload.documents)) throw new Error('bad');
-      if (!window.confirm(`将把 ${payload.documents.length} 个文档追加到当前作品，继续？`)) return;
+      if (
+        !(await confirm({
+          title: `追加 ${payload.documents.length} 个文档？`,
+          description: '这些文档将追加到当前作品，现有内容不会被覆盖。',
+          confirmLabel: '追加',
+        }))
+      )
+        return;
       const idMap = new Map<number, string>();
       let count = 0;
       for (let index = 0; index < payload.documents.length; index += 1) {

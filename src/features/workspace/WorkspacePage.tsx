@@ -43,17 +43,17 @@ function WorkspaceShell({ section }: { section?: string }) {
           {section ? (
             <ModulePage section={section} />
           ) : (
-            <>
-              {!focus && (
-                <Collapse open={!chromeHidden} className="shrink-0">
-                  <PageHeader onOpenSidebar={() => setDrawerMode('catalog')} onOpenProperties={() => setPropertiesOpen(true)} />
-                </Collapse>
-              )}
-              <div className="flex min-h-0 flex-1">
+            <div className="flex min-h-0 flex-1">
+              <div className="flex min-w-0 flex-1 flex-col">
+                {!focus && (
+                  <Collapse open={!chromeHidden} className="shrink-0">
+                    <PageHeader onOpenSidebar={() => setDrawerMode('catalog')} onOpenProperties={() => setPropertiesOpen(true)} />
+                  </Collapse>
+                )}
                 <EditorPane />
-                {!focus && <PropertiesPanel mobileOpen={propertiesOpen} onClose={() => setPropertiesOpen(false)} />}
               </div>
-            </>
+              {!focus && <PropertiesPanel mobileOpen={propertiesOpen} onClose={() => setPropertiesOpen(false)} />}
+            </div>
           )}
         </div>
         {focus && (

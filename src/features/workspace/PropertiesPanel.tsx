@@ -3,6 +3,9 @@ import { format } from 'date-fns';
 import { Lock, Wrench, Anchor, X } from 'lucide-react';
 import { useWorkspace } from '@/features/workspace/WorkspaceContext';
 import { useAuth } from '@/features/auth/AuthContext';
+import { Select } from '@/components/ui/Select';
+import { Tooltip } from '@/components/ui/Tooltip';
+import { useConfirm } from '@/components/ui/ConfirmProvider';
 import { listAnnotationsForDocument, listCharacters, listForeshadows, listLocations, type DecryptedCharacter, type DecryptedLocation } from '@/lib/db/library';
 import type { DocMeta } from '@/lib/db/repo';
 import { createDocument, loadDocument } from '@/lib/db/repo';
@@ -43,6 +46,7 @@ export function PropertiesPanel({
 }) {
   const { current, updateDraft, key, project, docs, selectDoc, reloadDocs, markSyncing } = useWorkspace();
   const { ownerId } = useAuth();
+  const confirm = useConfirm();
   const [patchCount, setPatchCount] = useState(0);
   const [foreshadowCount, setForeshadowCount] = useState(0);
   const [characters, setCharacters] = useState<DecryptedCharacter[]>([]);
@@ -118,7 +122,14 @@ export function PropertiesPanel({
       selectDoc(existing.id);
       return;
     }
-    if (!window.confirm(`还没有「${title}」这个页面，新建一个场景？`)) return;
+    if (
+      !(await confirm({
+        title: `新建场景「${title}」？`,
+        description: '还没有这个页面，将新建一个同名场景，并把链接接上。',
+        confirmLabel: '新建',
+      }))
+    )
+      return;
     const siblings = docs.filter((doc) => doc.parentId === null);
     const sortOrder = siblings.length ? Math.max(...siblings.map((doc) => doc.sortOrder)) + 1 : 0;
     await createDocument(key, {
@@ -156,14 +167,16 @@ export function PropertiesPanel({
           <span className="inline-flex items-center gap-1 text-[10px] text-faint">
             <Lock size={10} /> 已加密
           </span>
-          <button
-            type="button"
-            title="关闭属性"
-            className="rounded p-0.5 text-faint hover:bg-black/5 lg:hidden"
-            onClick={onClose}
-          >
-            <X size={14} />
-          </button>
+          <Tooltip label="关闭属性">
+            <button
+              type="button"
+              className="rounded p-0.5 text-faint hover:bg-black/5 lg:hidden"
+              onClick={onClose}
+              aria-label="关闭属性"
+            >
+              <X size={14} />
+            </button>
+          </Tooltip>
         </div>
       </div>
 
@@ -171,17 +184,13 @@ export function PropertiesPanel({
         <Field label="状态">
           <div className="flex items-center gap-2">
             <span className="h-2 w-2 shrink-0 rounded-full" style={{ background: statusColor }} />
-            <select
-              className="input h-8 py-0 text-[12px]"
+            <Select
+              className="min-w-0 flex-1"
               value={meta.status ?? ''}
-              onChange={(event) => patch({ status: event.target.value })}
-            >
-              {STATUS_OPTIONS.map((option) => (
-                <option key={option.value} value={option.value}>
-                  {option.label}
-                </option>
-              ))}
-            </select>
+              options={STATUS_OPTIONS}
+              onChange={(value) => patch({ status: value })}
+              ariaLabel="状态"
+            />
           </div>
         </Field>
 
@@ -222,32 +231,32 @@ export function PropertiesPanel({
         <div className="mt-5 border-t border-line pt-4">
           <div className="field-label">场景卡</div>
           <Field label="视角角色">
-            <select
-              className="input h-8 py-0 text-[12px]"
+            <Select
               value={meta.povCharacterId ?? ''}
-              onChange={(event) => patch({ povCharacterId: event.target.value })}
-            >
-              <option value="">未指定</option>
-              {characters.map((item) => (
-                <option key={item.id} value={item.id}>
-                  {item.name}
-                </option>
-              ))}
-            </select>
+              options={[
+                { value: '', label: '未指定' },
+                ...characters.map((item) => ({ value: item.id, label: item.name })),
+              ]}
+              onChange={(value) => patch({ povCharacterId: value })}
+              placeholder="未指定"
+              searchable
+              searchPlaceholder="搜索角色…"
+              ariaLabel="视角角色"
+            />
           </Field>
           <Field label="地点">
-            <select
-              className="input h-8 py-0 text-[12px]"
+            <Select
               value={meta.locationId ?? ''}
-              onChange={(event) => patch({ locationId: event.target.value })}
-            >
-              <option value="">未指定</option>
-              {locations.map((item) => (
-                <option key={item.id} value={item.id}>
-                  {item.name}
-                </option>
-              ))}
-            </select>
+              options={[
+                { value: '', label: '未指定' },
+                ...locations.map((item) => ({ value: item.id, label: item.name })),
+              ]}
+              onChange={(value) => patch({ locationId: value })}
+              placeholder="未指定"
+              searchable
+              searchPlaceholder="搜索地点…"
+              ariaLabel="地点"
+            />
           </Field>
           <Field label="出场人物">
             {characters.length ? (

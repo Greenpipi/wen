@@ -7,6 +7,7 @@ import { useImmersiveChrome } from '@/features/workspace/ImmersiveChrome';
 import { loadDocument, type DecryptedDocument } from '@/lib/db/repo';
 import { readScroll, restoreScroll, writeScroll } from '@/lib/scrollMemory';
 import { ModuleBody, ModuleHeader } from '@/features/library/LibraryUI';
+import { Tooltip } from '@/components/ui/Tooltip';
 
 interface ReadingUnit {
   id: string;
@@ -243,14 +244,16 @@ export function ReadingPage() {
             <button type="button" className="btn text-[12px] lg:hidden" onClick={() => setTocOpen((open) => !open)}>
               <List size={14} /> 目录
             </button>
-            <button
-              type="button"
-              className="btn text-[12px]"
-              onClick={() => selectedId && selectDoc(selectedId)}
-              title="关闭阅读，回到这一篇的编辑"
-            >
-              <X size={14} /> 关闭
-            </button>
+            <Tooltip label="关闭阅读，回到这一篇的编辑">
+              <button
+                type="button"
+                className="btn text-[12px]"
+                aria-label="关闭阅读，回到这一篇的编辑"
+                onClick={() => selectedId && selectDoc(selectedId)}
+              >
+                <X size={14} /> 关闭
+              </button>
+            </Tooltip>
           </>
         }
       />

@@ -29,6 +29,9 @@ import {
   type DecryptedAlias,
 } from '@/lib/db/extras';
 import { EmptyState, EncryptedTag, ModuleBody, ModuleHeader, FieldRow } from '@/features/library/LibraryUI';
+import { Select } from '@/components/ui/Select';
+import { useConfirm } from '@/components/ui/ConfirmProvider';
+import { Tooltip } from '@/components/ui/Tooltip';
 
 const CATEGORY_LABEL: Record<RelationshipCategory, string> = {
   family: '家族',
@@ -66,6 +69,7 @@ const PROFILE_FIELDS: { key: keyof CharacterProfile; label: string; multiline?: 
 export function CharactersPage() {
   const { project, docs, key, markSyncing, selectDoc } = useWorkspace();
   const { ownerId } = useAuth();
+  const confirm = useConfirm();
   const [list, setList] = useState<DecryptedCharacter[]>([]);
   const [relationships, setRelationships] = useState<DecryptedRelationship[]>([]);
   const [aliases, setAliases] = useState<DecryptedAlias[]>([]);
@@ -315,7 +319,7 @@ export function CharactersPage() {
   }
 
   async function removeCharacter(id: string) {
-    if (!window.confirm('删除这个角色？')) return;
+    if (!(await confirm({ title: '删除这个角色？', confirmLabel: '删除', danger: true }))) return;
     if (selectedRef.current === id) {
       if (timer.current) {
         window.clearTimeout(timer.current);
@@ -450,29 +454,29 @@ export function CharactersPage() {
                   </div>
                   <div className="mt-1.5 flex items-center gap-1.5 text-[10px] text-faint">
                     <span>模板</span>
-                    <select
-                      className="input h-6 w-auto py-0 text-[10px]"
+                    <Select
+                      size="sm"
+                      className="w-[110px]"
                       value={draft.profile.template ?? ''}
-                      onChange={(event) => applyTemplate(event.target.value)}
-                    >
-                      <option value="">选择模板</option>
-                      {TEMPLATES.map((template) => (
-                        <option key={template.key} value={template.key}>
-                          {template.label}
-                        </option>
-                      ))}
-                    </select>
+                      options={[
+                        { value: '', label: '选择模板' },
+                        ...TEMPLATES.map((template) => ({ value: template.key, label: template.label })),
+                      ]}
+                      onChange={(value) => applyTemplate(value)}
+                    />
                     {draft.profile.template && <span>已套用：{draft.profile.template}</span>}
                   </div>
                 </div>
-                <button
-                  type="button"
-                  title="删除角色"
-                  className="rounded p-1.5 text-[#9a9188] hover:bg-black/5 hover:text-danger"
-                  onClick={() => void removeCharacter(draft ? (selectedId as string) : '')}
-                >
-                  <Trash2 size={14} />
-                </button>
+                <Tooltip label="删除角色">
+                  <button
+                    type="button"
+                    aria-label="删除角色"
+                    className="rounded p-1.5 text-[#9a9188] hover:bg-black/5 hover:text-danger"
+                    onClick={() => void removeCharacter(draft ? (selectedId as string) : '')}
+                  >
+                    <Trash2 size={14} />
+                  </button>
+                </Tooltip>
               </div>
 
               <div className="grid grid-cols-1 gap-x-5 md:grid-cols-2">
@@ -624,22 +628,26 @@ export function CharactersPage() {
                               <span className="text-muted"> · {other}</span>
                             </button>
                             <span className="shrink-0 text-[10px] text-faint">{CATEGORY_LABEL[rel.category]}</span>
-                            <button
-                              type="button"
-                              title="编辑关系"
-                              className="rounded p-0.5 text-[#8a8378] hover:bg-black/5"
-                              onClick={() => setExpandedRel(expandedRel === rel.id ? null : rel.id)}
-                            >
-                              <ChevronDown size={11} />
-                            </button>
-                            <button
-                              type="button"
-                              title="删除关系"
-                              className="rounded p-0.5 text-[#9a9188] hover:bg-black/5 hover:text-danger"
-                              onClick={() => void removeRelationship(rel.id)}
-                            >
-                              <Trash2 size={11} />
-                            </button>
+                            <Tooltip label="编辑关系">
+                              <button
+                                type="button"
+                                aria-label="编辑关系"
+                                className="rounded p-0.5 text-[#8a8378] hover:bg-black/5"
+                                onClick={() => setExpandedRel(expandedRel === rel.id ? null : rel.id)}
+                              >
+                                <ChevronDown size={11} />
+                              </button>
+                            </Tooltip>
+                            <Tooltip label="删除关系">
+                              <button
+                                type="button"
+                                aria-label="删除关系"
+                                className="rounded p-0.5 text-[#9a9188] hover:bg-black/5 hover:text-danger"
+                                onClick={() => void removeRelationship(rel.id)}
+                              >
+                                <Trash2 size={11} />
+                              </button>
+                            </Tooltip>
                           </div>
                           {expandedRel === rel.id && (
                             <div className="space-y-1.5 border-t border-line px-2.5 py-2">
@@ -680,35 +688,32 @@ export function CharactersPage() {
                 )}
                 <div className="flex flex-wrap items-center gap-1.5">
                   <span className="text-[11px] text-faint">与</span>
-                  <select
-                    className="input h-7 w-auto py-0 text-[11px]"
+                  <Select
+                    size="sm"
+                    className="min-w-[120px]"
                     value={relTarget}
-                    onChange={(event) => setRelTarget(event.target.value)}
-                  >
-                    <option value="">选择角色</option>
-                    {otherCharacters.map((row) => (
-                      <option key={row.id} value={row.id}>
-                        {row.name}
-                      </option>
-                    ))}
-                  </select>
+                    options={[
+                      { value: '', label: '选择角色' },
+                      ...otherCharacters.map((row) => ({ value: row.id, label: row.name })),
+                    ]}
+                    onChange={(value) => setRelTarget(value)}
+                  />
                   <input
                     className="input h-7 w-[92px] py-0 text-[11px]"
                     placeholder="关系，如宿敌"
                     value={relLabel}
                     onChange={(event) => setRelLabel(event.target.value)}
                   />
-                  <select
-                    className="input h-7 w-auto py-0 text-[11px]"
+                  <Select
+                    size="sm"
+                    className="min-w-[100px]"
                     value={relCategory}
-                    onChange={(event) => setRelCategory(event.target.value as RelationshipCategory)}
-                  >
-                    {(Object.keys(CATEGORY_LABEL) as RelationshipCategory[]).map((key) => (
-                      <option key={key} value={key}>
-                        {CATEGORY_LABEL[key]}
-                      </option>
-                    ))}
-                  </select>
+                    options={(Object.keys(CATEGORY_LABEL) as RelationshipCategory[]).map((key) => ({
+                      value: key,
+                      label: CATEGORY_LABEL[key],
+                    }))}
+                    onChange={(value) => setRelCategory(value as RelationshipCategory)}
+                  />
                   <button
                     type="button"
                     className="btn h-7 px-2 text-[11px]"
@@ -734,22 +739,26 @@ export function CharactersPage() {
         actions={
           <>
             <div className="flex overflow-hidden rounded-md border border-line">
-              <button
-                type="button"
-                className={clsx('flex h-7 w-7 items-center justify-center', view === 'list' ? 'bg-ink text-white' : 'text-muted')}
-                title="列表视图"
-                onClick={() => setView('list')}
-              >
-                <List size={13} />
-              </button>
-              <button
-                type="button"
-                className={clsx('flex h-7 w-7 items-center justify-center', view === 'table' ? 'bg-ink text-white' : 'text-muted')}
-                title="表格视图"
-                onClick={() => setView('table')}
-              >
-                <Table2 size={13} />
-              </button>
+              <Tooltip label="列表视图">
+                <button
+                  type="button"
+                  aria-label="列表视图"
+                  className={clsx('flex h-7 w-7 items-center justify-center', view === 'list' ? 'bg-ink text-white' : 'text-muted')}
+                  onClick={() => setView('list')}
+                >
+                  <List size={13} />
+                </button>
+              </Tooltip>
+              <Tooltip label="表格视图">
+                <button
+                  type="button"
+                  aria-label="表格视图"
+                  className={clsx('flex h-7 w-7 items-center justify-center', view === 'table' ? 'bg-ink text-white' : 'text-muted')}
+                  onClick={() => setView('table')}
+                >
+                  <Table2 size={13} />
+                </button>
+              </Tooltip>
             </div>
             <EncryptedTag />
             <button className="btn" onClick={() => void addCharacter()}>

@@ -25,6 +25,8 @@ import {
   type DecryptedPlanItem,
 } from '@/lib/db/extras';
 import { ModuleBody, ModuleHeader } from '@/features/library/LibraryUI';
+import { DateField } from '@/components/ui/DateField';
+import { Tooltip } from '@/components/ui/Tooltip';
 
 function StatCard({ label, value, hint }: { label: string; value: string; hint?: string }) {
   return (
@@ -323,14 +325,16 @@ export function TodayPage() {
                   </span>
                   {item.targetWords ? <span className="shrink-0 text-[10px] text-faint">{item.targetWords} 字</span> : null}
                   {item.dueDate ? <span className="shrink-0 text-[10px] text-faint">{item.dueDate}</span> : null}
-                  <button
-                    type="button"
-                    title="删除"
-                    className="shrink-0 rounded p-0.5 text-[#9a9188] hover:bg-black/5 hover:text-danger"
-                    onClick={() => void removeItem(item.id)}
-                  >
-                    <Trash2 size={11} />
-                  </button>
+                  <Tooltip label="删除">
+                    <button
+                      type="button"
+                      aria-label="删除"
+                      className="shrink-0 rounded p-0.5 text-[#9a9188] hover:bg-black/5 hover:text-danger"
+                      onClick={() => void removeItem(item.id)}
+                    >
+                      <Trash2 size={11} />
+                    </button>
+                  </Tooltip>
                 </div>
               ))}
             </div>
@@ -352,11 +356,11 @@ export function TodayPage() {
                 value={itemTarget}
                 onChange={(event) => setItemTarget(event.target.value)}
               />
-              <input
-                type="date"
-                className="input h-9 w-auto shrink-0 py-0 text-[12px]"
+              <DateField
+                className="w-[134px] shrink-0"
                 value={itemDue}
-                onChange={(event) => setItemDue(event.target.value)}
+                onChange={setItemDue}
+                placeholder="截止日期"
               />
               <button className="btn h-9 shrink-0 px-3 text-[11px]" disabled={!itemTitle.trim()} onClick={() => void addItem()}>
                 添加

@@ -15,6 +15,9 @@ import {
   type DecryptedInspiration,
 } from '@/lib/db/library';
 import { EmptyState, EncryptedTag, ModuleBody, ModuleHeader, Pill } from '@/features/library/LibraryUI';
+import { DateField } from '@/components/ui/DateField';
+import { useConfirm } from '@/components/ui/ConfirmProvider';
+import { Tooltip } from '@/components/ui/Tooltip';
 
 type Filter = 'active' | 'completed' | 'all';
 
@@ -27,6 +30,7 @@ function toLocalInput(iso: string): string {
 export function InspirationsPage() {
   const { project, key, ideasCryptoKey, markSyncing } = useWorkspace();
   const { ownerId } = useAuth();
+  const confirm = useConfirm();
   const [list, setList] = useState<DecryptedInspiration[]>([]);
   const [characters, setCharacters] = useState<DecryptedCharacter[]>([]);
   const [filter, setFilter] = useState<Filter>('active');
@@ -92,7 +96,15 @@ export function InspirationsPage() {
   }
 
   async function remove(item: DecryptedInspiration) {
-    if (!window.confirm('删除这条灵感？')) return;
+    if (
+      !(await confirm({
+        title: '删除这条灵感？',
+        description: `「${item.title}」删除后无法恢复。`,
+        confirmLabel: '删除',
+        danger: true,
+      }))
+    )
+      return;
     await deleteInspiration(item.id);
     setList((prev) => prev.filter((row) => row.id !== item.id));
     markSyncing();
@@ -121,22 +133,26 @@ export function InspirationsPage() {
         actions={
           <>
             <div className="flex overflow-hidden rounded-md border border-line">
-              <button
-                type="button"
-                title="列表视图"
-                className={view === 'list' ? 'flex h-7 w-7 items-center justify-center bg-ink text-white' : 'flex h-7 w-7 items-center justify-center text-muted'}
-                onClick={() => setView('list')}
-              >
-                <List size={13} />
-              </button>
-              <button
-                type="button"
-                title="表格视图"
-                className={view === 'table' ? 'flex h-7 w-7 items-center justify-center bg-ink text-white' : 'flex h-7 w-7 items-center justify-center text-muted'}
-                onClick={() => setView('table')}
-              >
-                <Table2 size={13} />
-              </button>
+              <Tooltip label="列表视图">
+                <button
+                  type="button"
+                  aria-label="列表视图"
+                  className={view === 'list' ? 'flex h-7 w-7 items-center justify-center bg-ink text-white' : 'flex h-7 w-7 items-center justify-center text-muted'}
+                  onClick={() => setView('list')}
+                >
+                  <List size={13} />
+                </button>
+              </Tooltip>
+              <Tooltip label="表格视图">
+                <button
+                  type="button"
+                  aria-label="表格视图"
+                  className={view === 'table' ? 'flex h-7 w-7 items-center justify-center bg-ink text-white' : 'flex h-7 w-7 items-center justify-center text-muted'}
+                  onClick={() => setView('table')}
+                >
+                  <Table2 size={13} />
+                </button>
+              </Tooltip>
             </div>
             <EncryptedTag />
             <button className="btn" onClick={() => setComposer((open) => !open)}>
@@ -163,11 +179,12 @@ export function InspirationsPage() {
             />
             <div className="mb-2 flex flex-wrap items-center gap-2">
               <label className="text-[11px] text-faint">记录时间</label>
-              <input
-                type="datetime-local"
-                className="input h-8 w-auto py-0 text-[12px]"
+              <DateField
+                className="w-[176px] shrink-0"
                 value={capturedAt}
-                onChange={(event) => setCapturedAt(event.target.value)}
+                onChange={setCapturedAt}
+                withTime
+                placeholder="记录时间"
               />
               {project && <span className="chip">@ {project.title}</span>}
             </div>
@@ -260,17 +277,23 @@ export function InspirationsPage() {
                     <td className="px-3 py-2">
                       <div className="flex items-center gap-1">
                         {item.status !== 'completed' ? (
-                          <button type="button" title="用上了" className="rounded p-1 text-[#5c9a78] hover:bg-black/5" onClick={() => void setStatus(item, 'completed')}>
-                            <Check size={13} />
-                          </button>
+                          <Tooltip label="用上了">
+                            <button type="button" aria-label="用上了" className="rounded p-1 text-[#5c9a78] hover:bg-black/5" onClick={() => void setStatus(item, 'completed')}>
+                              <Check size={13} />
+                            </button>
+                          </Tooltip>
                         ) : (
-                          <button type="button" title="重新打开" className="rounded p-1 text-muted hover:bg-black/5" onClick={() => void setStatus(item, 'active')}>
-                            <RotateCcw size={13} />
-                          </button>
+                          <Tooltip label="重新打开">
+                            <button type="button" aria-label="重新打开" className="rounded p-1 text-muted hover:bg-black/5" onClick={() => void setStatus(item, 'active')}>
+                              <RotateCcw size={13} />
+                            </button>
+                          </Tooltip>
                         )}
-                        <button type="button" title="删除" className="rounded p-1 text-[#9a9188] hover:bg-black/5 hover:text-danger" onClick={() => void remove(item)}>
-                          <Trash2 size={12} />
-                        </button>
+                        <Tooltip label="删除">
+                          <button type="button" aria-label="删除" className="rounded p-1 text-[#9a9188] hover:bg-black/5 hover:text-danger" onClick={() => void remove(item)}>
+                            <Trash2 size={12} />
+                          </button>
+                        </Tooltip>
                       </div>
                     </td>
                   </tr>
@@ -309,32 +332,38 @@ export function InspirationsPage() {
                   </div>
                   <div className="flex shrink-0 items-center gap-1">
                     {item.status !== 'completed' ? (
-                      <button
-                        type="button"
-                        title="用上了"
-                        className="rounded p-1.5 text-[#5c9a78] hover:bg-black/5"
-                        onClick={() => void setStatus(item, 'completed')}
-                      >
-                        <Check size={14} />
-                      </button>
+                      <Tooltip label="用上了">
+                        <button
+                          type="button"
+                          aria-label="用上了"
+                          className="rounded p-1.5 text-[#5c9a78] hover:bg-black/5"
+                          onClick={() => void setStatus(item, 'completed')}
+                        >
+                          <Check size={14} />
+                        </button>
+                      </Tooltip>
                     ) : (
+                      <Tooltip label="重新打开">
+                        <button
+                          type="button"
+                          aria-label="重新打开"
+                          className="rounded p-1.5 text-muted hover:bg-black/5"
+                          onClick={() => void setStatus(item, 'active')}
+                        >
+                          <RotateCcw size={14} />
+                        </button>
+                      </Tooltip>
+                    )}
+                    <Tooltip label="删除">
                       <button
                         type="button"
-                        title="重新打开"
-                        className="rounded p-1.5 text-muted hover:bg-black/5"
-                        onClick={() => void setStatus(item, 'active')}
+                        aria-label="删除"
+                        className="rounded p-1.5 text-[#9a9188] hover:bg-black/5 hover:text-danger"
+                        onClick={() => void remove(item)}
                       >
-                        <RotateCcw size={14} />
+                        <Trash2 size={13} />
                       </button>
-                    )}
-                    <button
-                      type="button"
-                      title="删除"
-                      className="rounded p-1.5 text-[#9a9188] hover:bg-black/5 hover:text-danger"
-                      onClick={() => void remove(item)}
-                    >
-                      <Trash2 size={13} />
-                    </button>
+                    </Tooltip>
                   </div>
                 </div>
               </div>

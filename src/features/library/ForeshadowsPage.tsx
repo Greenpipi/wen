@@ -11,6 +11,9 @@ import {
   type DecryptedForeshadow,
 } from '@/lib/db/library';
 import { EmptyState, EncryptedTag, ModuleBody, ModuleHeader, Pill } from '@/features/library/LibraryUI';
+import { Select } from '@/components/ui/Select';
+import { useConfirm } from '@/components/ui/ConfirmProvider';
+import { Tooltip } from '@/components/ui/Tooltip';
 
 const STATUS_LABEL: Record<DecryptedForeshadow['status'], string> = {
   planted: '已埋',
@@ -29,6 +32,7 @@ type Filter = 'all' | DecryptedForeshadow['status'];
 export function ForeshadowsPage() {
   const { project, docs, key, markSyncing, selectDoc } = useWorkspace();
   const { ownerId } = useAuth();
+  const confirm = useConfirm();
   const [list, setList] = useState<DecryptedForeshadow[]>([]);
   const [filter, setFilter] = useState<Filter>('all');
   const [view, setView] = useState<'list' | 'table'>('list');
@@ -94,7 +98,7 @@ export function ForeshadowsPage() {
   }
 
   async function remove(id: string) {
-    if (!window.confirm('删除这条伏笔？')) return;
+    if (!(await confirm({ title: '删除这条伏笔？', confirmLabel: '删除', danger: true }))) return;
     await deleteForeshadow(id);
     setList((prev) => prev.filter((row) => row.id !== id));
     markSyncing();
@@ -111,22 +115,26 @@ export function ForeshadowsPage() {
         actions={
           <>
             <div className="flex overflow-hidden rounded-md border border-line">
-              <button
-                type="button"
-                title="列表视图"
-                className={view === 'list' ? 'flex h-7 w-7 items-center justify-center bg-ink text-white' : 'flex h-7 w-7 items-center justify-center text-muted'}
-                onClick={() => setView('list')}
-              >
-                <List size={13} />
-              </button>
-              <button
-                type="button"
-                title="表格视图"
-                className={view === 'table' ? 'flex h-7 w-7 items-center justify-center bg-ink text-white' : 'flex h-7 w-7 items-center justify-center text-muted'}
-                onClick={() => setView('table')}
-              >
-                <Table2 size={13} />
-              </button>
+              <Tooltip label="列表视图">
+                <button
+                  type="button"
+                  aria-label="列表视图"
+                  className={view === 'list' ? 'flex h-7 w-7 items-center justify-center bg-ink text-white' : 'flex h-7 w-7 items-center justify-center text-muted'}
+                  onClick={() => setView('list')}
+                >
+                  <List size={13} />
+                </button>
+              </Tooltip>
+              <Tooltip label="表格视图">
+                <button
+                  type="button"
+                  aria-label="表格视图"
+                  className={view === 'table' ? 'flex h-7 w-7 items-center justify-center bg-ink text-white' : 'flex h-7 w-7 items-center justify-center text-muted'}
+                  onClick={() => setView('table')}
+                >
+                  <Table2 size={13} />
+                </button>
+              </Tooltip>
             </div>
             <EncryptedTag />
             <button className="btn" onClick={() => setComposer((open) => !open)}>
@@ -152,27 +160,27 @@ export function ForeshadowsPage() {
               onChange={(event) => setDescription(event.target.value)}
             />
             <div className="flex flex-wrap items-center gap-2">
-              <select
-                className="input h-8 w-auto py-0 text-[12px]"
+              <Select
+                className="min-w-[120px]"
                 value={importance}
-                onChange={(event) => setImportance(event.target.value as 'low' | 'medium' | 'high')}
-              >
-                <option value="low">重要度：低</option>
-                <option value="medium">重要度：中</option>
-                <option value="high">重要度：高</option>
-              </select>
-              <select
-                className="input h-8 min-w-[140px] py-0 text-[12px]"
+                options={[
+                  { value: 'low', label: '重要度：低' },
+                  { value: 'medium', label: '重要度：中' },
+                  { value: 'high', label: '重要度：高' },
+                ]}
+                onChange={(value) => setImportance(value as 'low' | 'medium' | 'high')}
+              />
+              <Select
+                className="min-w-[140px]"
                 value={payoffDoc}
-                onChange={(event) => setPayoffDoc(event.target.value)}
-              >
-                <option value="">计划回收章节（可选）</option>
-                {docs.map((doc) => (
-                  <option key={doc.id} value={doc.id}>
-                    {doc.title}
-                  </option>
-                ))}
-              </select>
+                searchable
+                searchPlaceholder="搜索章节…"
+                options={[
+                  { value: '', label: '计划回收章节（可选）' },
+                  ...docs.map((doc) => ({ value: doc.id, label: doc.title })),
+                ]}
+                onChange={(value) => setPayoffDoc(value)}
+              />
               <div className="ml-auto flex gap-2">
                 <button className="btn" onClick={() => setComposer(false)}>
                   取消
@@ -268,49 +276,54 @@ export function ForeshadowsPage() {
                           onChange={(event) => void update(item.id, { description: event.target.value })}
                         />
                         <div className="flex flex-wrap items-center gap-2">
-                          <select
-                            className="input h-8 w-auto py-0 text-[12px]"
+                          <Select
+                            className="min-w-[100px]"
                             value={item.status}
-                            onChange={(event) => void update(item.id, { status: event.target.value as DecryptedForeshadow['status'] })}
-                          >
-                            <option value="planted">已埋</option>
-                            <option value="paid_off">已回收</option>
-                            <option value="abandoned">已放弃</option>
-                          </select>
-                          <select
-                            className="input h-8 w-auto py-0 text-[12px]"
+                            options={[
+                              { value: 'planted', label: '已埋' },
+                              { value: 'paid_off', label: '已回收' },
+                              { value: 'abandoned', label: '已放弃' },
+                            ]}
+                            onChange={(value) => void update(item.id, { status: value as DecryptedForeshadow['status'] })}
+                          />
+                          <Select
+                            className="min-w-[120px]"
                             value={item.importance}
-                            onChange={(event) => void update(item.id, { importance: event.target.value as 'low' | 'medium' | 'high' })}
-                          >
-                            <option value="low">重要度：低</option>
-                            <option value="medium">重要度：中</option>
-                            <option value="high">重要度：高</option>
-                          </select>
-                          <select
-                            className="input h-8 min-w-[140px] py-0 text-[12px]"
+                            options={[
+                              { value: 'low', label: '重要度：低' },
+                              { value: 'medium', label: '重要度：中' },
+                              { value: 'high', label: '重要度：高' },
+                            ]}
+                            onChange={(value) => void update(item.id, { importance: value as 'low' | 'medium' | 'high' })}
+                          />
+                          <Select
+                            className="min-w-[140px]"
                             value={item.plannedPayoffDocumentId ?? ''}
-                            onChange={(event) => void update(item.id, { plannedPayoffDocumentId: event.target.value || null })}
-                          >
-                            <option value="">计划回收章节（可选）</option>
-                            {docs.map((doc) => (
-                              <option key={doc.id} value={doc.id}>
-                                {doc.title}
-                              </option>
-                            ))}
-                          </select>
+                            searchable
+                            searchPlaceholder="搜索章节…"
+                            options={[
+                              { value: '', label: '计划回收章节（可选）' },
+                              ...docs.map((doc) => ({ value: doc.id, label: doc.title })),
+                            ]}
+                            onChange={(value) => void update(item.id, { plannedPayoffDocumentId: value || null })}
+                          />
                           {item.plannedPayoffDocumentId && (
                             <button className="text-[11px] text-brand" onClick={() => selectDoc(item.plannedPayoffDocumentId as string)}>
                               跳到该章
                             </button>
                           )}
-                          <button
-                            type="button"
-                            title="删除"
-                            className="ml-auto rounded p-1.5 text-[#9a9188] hover:bg-black/5 hover:text-danger"
-                            onClick={() => void remove(item.id)}
-                          >
-                            <Trash2 size={13} />
-                          </button>
+                          <span className="ml-auto">
+                            <Tooltip label="删除">
+                              <button
+                                type="button"
+                                aria-label="删除"
+                                className="rounded p-1.5 text-[#9a9188] hover:bg-black/5 hover:text-danger"
+                                onClick={() => void remove(item.id)}
+                              >
+                                <Trash2 size={13} />
+                              </button>
+                            </Tooltip>
+                          </span>
                         </div>
                       </div>
                     )}

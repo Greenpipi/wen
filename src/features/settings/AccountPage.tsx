@@ -3,6 +3,7 @@ import { Check, Copy, KeyRound, Loader2, Lock, ShieldCheck } from 'lucide-react'
 import { useAuth } from '@/features/auth/AuthContext';
 import { useVault } from '@/features/auth/VaultContext';
 import { ModuleBody, ModuleHeader } from '@/features/library/LibraryUI';
+import { useConfirm } from '@/components/ui/ConfirmProvider';
 
 function Card({ title, hint, children }: { title: string; hint?: string; children: ReactNode }) {
   return (
@@ -15,6 +16,7 @@ function Card({ title, hint, children }: { title: string; hint?: string; childre
 }
 
 export function AccountPage() {
+  const confirm = useConfirm();
   const { ownerId, session, signOut, localMode, leaveLocalMode } = useAuth();
   const { status, changePassphrase, regenerateRecovery, readRecoveryCode, lock } = useVault();
 
@@ -72,7 +74,14 @@ export function AccountPage() {
   }
 
   async function regenerate() {
-    if (!window.confirm('重新生成后，旧恢复码立即失效。确定继续？')) return;
+    if (
+      !(await confirm({
+        title: '重新生成恢复码？',
+        description: '旧恢复码会立即失效。确定继续？',
+        confirmLabel: '重新生成',
+      }))
+    )
+      return;
     setRecoveryError(null);
     setCopied(false);
     setRecoveryBusy(true);
@@ -125,12 +134,19 @@ export function AccountPage() {
             <button
               type="button"
               className="text-[11px] text-muted underline decoration-line underline-offset-4 hover:text-ink"
-              onClick={() => {
+              onClick={async () => {
                 if (localMode) {
                   leaveLocalMode();
                   return;
                 }
-                if (window.confirm('退出登录？本机稿件仍保留，重新登录后可继续。')) void signOut();
+                if (
+                  await confirm({
+                    title: '退出登录？',
+                    description: '本机稿件仍保留，重新登录后可继续。',
+                    confirmLabel: '退出',
+                  })
+                )
+                  void signOut();
               }}
             >
               {localMode ? '退出本地试用' : '退出登录'}

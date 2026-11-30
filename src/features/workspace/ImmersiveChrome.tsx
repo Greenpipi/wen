@@ -37,11 +37,16 @@ export function useImmersiveChromeState(pathname: string): ImmersiveChromeValue 
     lastTop.current = top;
     // 文档切换、恢复位置这类大跳变不算用户滚动
     if (Math.abs(delta) > 240) return;
-    if (top <= 16) {
+    // 内容不足一屏（含底部留白）时没有真正的滚动，避免边缘抖动反复收起页头
+    if (el.scrollHeight - el.clientHeight < 240) {
       setHidden(false);
-    } else if (delta > 6) {
+      return;
+    }
+    if (top <= 24) {
+      setHidden(false);
+    } else if (delta > 16 && top > 96) {
       setHidden(true);
-    } else if (delta < -6) {
+    } else if (delta < -8) {
       setHidden(false);
     }
   }, []);

@@ -19,6 +19,7 @@
   --editor-font-size: 18px;
   --editor-line-height: 1.95;
   --editor-width: 40em;
+  --editor-column-width: 720px;
   --editor-indent: 2em;
   color-scheme: light;
 }
@@ -162,7 +163,14 @@ button {
   line-height: var(--editor-line-height);
   color: var(--ink);
   letter-spacing: 0.01em;
-  max-inline-size: var(--editor-width);
+  max-inline-size: var(--editor-column-width);
+  margin-inline: auto;
+}
+
+/* 页头与正文共用同一条内容栏：与 .tiptap 的宽度、位置一致 */
+.page-column {
+  width: 100%;
+  max-inline-size: var(--editor-column-width);
   margin-inline: auto;
 }
 
@@ -277,18 +285,25 @@ button {
   }
 }
 
-/* ---------- 编辑器页头 ---------- */
-/* 让面包屑与正文、标题共用同一条内容栏 */
-.page-toolbar {
-  padding-left: 1rem;
-  padding-right: 1rem;
+/* ---------- 图标提示 ---------- */
+.wen-tip {
+  position: fixed;
+  z-index: 75;
+  max-width: min(300px, calc(100vw - 16px));
+  padding: 4px 8px;
+  border-radius: 8px;
+  background: var(--ink);
+  color: var(--canvas);
+  font-size: 12px;
+  line-height: 18px;
+  white-space: nowrap;
+  pointer-events: none;
+  box-shadow: 0 8px 20px rgba(30, 25, 20, 0.18);
 }
 
-@media (min-width: 768px) {
-  .page-toolbar {
-    padding-left: max(2.5rem, calc((100% - 760px) / 2));
-    padding-right: 1.75rem;
-  }
+.wen-tip-key {
+  margin-left: 6px;
+  opacity: 0.6;
 }
 
 /* ---------- 移动端 ---------- */

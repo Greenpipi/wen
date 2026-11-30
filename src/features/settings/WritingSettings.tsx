@@ -49,6 +49,7 @@ export function WritingSettingsProvider({ children }: { children: ReactNode }) {
     root.style.setProperty('--editor-font-size', `${settings.fontSize}px`);
     root.style.setProperty('--editor-line-height', String(settings.lineHeight));
     root.style.setProperty('--editor-width', `${settings.lineWidth}em`);
+    root.style.setProperty('--editor-column-width', `${settings.lineWidth * settings.fontSize}px`);
     root.style.setProperty('--editor-indent', `${settings.indent}em`);
     localStorage.setItem(STORAGE_KEY, JSON.stringify(settings));
   }, [settings]);

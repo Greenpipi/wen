@@ -4,6 +4,8 @@ import clsx from 'clsx';
 import { useWorkspace } from '@/features/workspace/WorkspaceContext';
 import { loadDocument, type DecryptedDocument } from '@/lib/db/repo';
 import { ModuleHeader } from '@/features/library/LibraryUI';
+import { Select } from '@/components/ui/Select';
+import { Tooltip } from '@/components/ui/Tooltip';
 
 type CardSize = 's' | 'm' | 'l';
 
@@ -223,20 +225,15 @@ export function CorkboardPage() {
         subtitle={project ? `${project.title} · 当前文件夹里的卡片` : undefined}
         actions={
           <>
-            <select
-              className="h-8 max-w-[220px] rounded-md border border-line bg-surface px-2 text-[12px] text-ink outline-none"
+            <Select
+              className="w-[200px]"
               value={containerId}
-              onChange={(event) => {
-                setContainerId(event.target.value);
+              options={containers.map((item) => ({ value: item.id, label: item.label }))}
+              onChange={(value) => {
+                setContainerId(value);
                 setSelected(null);
               }}
-            >
-              {containers.map((item) => (
-                <option key={item.id} value={item.id}>
-                  {item.label}
-                </option>
-              ))}
-            </select>
+            />
             <div className="flex overflow-hidden rounded-md border border-line">
               {(['s', 'm', 'l'] as CardSize[]).map((value) => (
                 <button
@@ -264,17 +261,19 @@ export function CorkboardPage() {
                   onClick={() => setBackground(item.key)}
                 />
               ))}
-              <button
-                type="button"
-                title="自定义背景图"
-                className={clsx(
-                  'flex h-7 w-7 items-center justify-center',
-                  background === 'image' ? 'bg-ink text-white' : 'text-muted',
-                )}
-                onClick={() => fileRef.current?.click()}
-              >
-                <ImagePlus size={13} />
-              </button>
+              <Tooltip label="自定义背景图">
+                <button
+                  type="button"
+                  aria-label="自定义背景图"
+                  className={clsx(
+                    'flex h-7 w-7 items-center justify-center',
+                    background === 'image' ? 'bg-ink text-white' : 'text-muted',
+                  )}
+                  onClick={() => fileRef.current?.click()}
+                >
+                  <ImagePlus size={13} />
+                </button>
+              </Tooltip>
             </div>
             <input
               ref={fileRef}
@@ -305,22 +304,17 @@ export function CorkboardPage() {
           {destinations.length > 0 && (
             <label className="ml-auto flex items-center gap-1 text-faint">
               移动到
-              <select
-                className="h-7 rounded border border-line bg-surface px-1 text-[11px] text-ink outline-none"
+              <Select
+                size="sm"
+                className="w-[160px]"
                 value=""
-                onChange={(event) => {
-                  const next = event.target.value;
+                placeholder="选择目标…"
+                options={destinations.map((item) => ({ value: item.id, label: item.label }))}
+                onChange={(next) => {
                   if (!next) return;
                   void moveDoc(selectedCard.doc.id, next === '__root__' ? null : next, null).then(() => setSelected(null));
                 }}
-              >
-                <option value="">选择目标…</option>
-                {destinations.map((item) => (
-                  <option key={item.id} value={item.id}>
-                    {item.label}
-                  </option>
-                ))}
-              </select>
+              />
             </label>
           )}
         </div>
@@ -408,17 +402,19 @@ export function CorkboardPage() {
                       </div>
                     )}
                     {isSelected && (
-                      <button
-                        type="button"
-                        className="absolute right-1.5 top-1.5 rounded bg-black/5 p-1 text-[#7b7468] opacity-0 transition-opacity group-hover:opacity-100 focus:opacity-100"
-                        title="打开编辑器"
-                        onClick={(event) => {
-                          event.stopPropagation();
-                          selectDoc(card.doc.id);
-                        }}
-                      >
-                        <Check size={11} />
-                      </button>
+                      <Tooltip label="打开编辑器">
+                        <button
+                          type="button"
+                          aria-label="打开编辑器"
+                          className="absolute right-1.5 top-1.5 rounded bg-black/5 p-1 text-[#7b7468] opacity-0 transition-opacity group-hover:opacity-100 focus:opacity-100"
+                          onClick={(event) => {
+                            event.stopPropagation();
+                            selectDoc(card.doc.id);
+                          }}
+                        >
+                          <Check size={11} />
+                        </button>
+                      </Tooltip>
                     )}
                   </div>
                 );

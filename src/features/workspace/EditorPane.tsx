@@ -18,6 +18,8 @@ import {
 } from 'lucide-react';
 import clsx from 'clsx';
 import { Collapse } from '@/components/Collapse';
+import { Tooltip } from '@/components/ui/Tooltip';
+import { useConfirm } from '@/components/ui/ConfirmProvider';
 import { useWorkspace } from '@/features/workspace/WorkspaceContext';
 import { useImmersiveChrome } from '@/features/workspace/ImmersiveChrome';
 import { useAuth } from '@/features/auth/AuthContext';
@@ -45,26 +47,29 @@ function ToolButton({
   children: React.ReactNode;
 }) {
   return (
-    <button
-      type="button"
-      title={title}
-      disabled={disabled}
-      onMouseDown={(event) => event.preventDefault()}
-      onClick={onClick}
-      className={clsx(
-        'flex h-7 w-7 items-center justify-center rounded text-[#6b655c] transition-colors hover:bg-[#efede8]',
-        active && 'bg-[#ece9e3] text-ink',
-        disabled && 'opacity-30',
-      )}
-    >
-      {children}
-    </button>
+    <Tooltip label={title}>
+      <button
+        type="button"
+        aria-label={title}
+        disabled={disabled}
+        onMouseDown={(event) => event.preventDefault()}
+        onClick={onClick}
+        className={clsx(
+          'flex h-7 w-7 items-center justify-center rounded text-[#6b655c] transition-colors hover:bg-[#efede8]',
+          active && 'bg-[#ece9e3] text-ink',
+          disabled && 'opacity-30',
+        )}
+      >
+        {children}
+      </button>
+    </Tooltip>
   );
 }
 
 export function EditorPane() {
   const { current, updateDraft, docs, selectDoc, addDoc, key, project, markSyncing, reloadDocs, docRevision } = useWorkspace();
   const { ownerId } = useAuth();
+  const confirm = useConfirm();
   const { hidden: chromeHidden, notifyScroll } = useImmersiveChrome();
   const [toast, setToast] = useState<string | null>(null);
   const [selectionWords, setSelectionWords] = useState(0);
@@ -140,7 +145,14 @@ export function EditorPane() {
       selectDoc(existing.id);
       return;
     }
-    if (!window.confirm(`还没有「${title}」这个页面，新建一个场景？`)) return;
+    if (
+      !(await confirm({
+        title: `新建场景「${title}」？`,
+        description: '还没有这个页面，将新建一个同名场景，并把链接接上。',
+        confirmLabel: '新建',
+      }))
+    )
+      return;
     const siblings = docs.filter((doc) => doc.parentId === null);
     const sortOrder = siblings.length ? Math.max(...siblings.map((doc) => doc.sortOrder)) + 1 : 0;
     await createDocument(key, {

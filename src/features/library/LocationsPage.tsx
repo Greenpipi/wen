@@ -12,10 +12,13 @@ import {
   type LocationProfile,
 } from '@/lib/db/library';
 import { EmptyState, EncryptedTag, ModuleBody, ModuleHeader, FieldRow } from '@/features/library/LibraryUI';
+import { useConfirm } from '@/components/ui/ConfirmProvider';
+import { Tooltip } from '@/components/ui/Tooltip';
 
 export function LocationsPage() {
   const { project, key, markSyncing } = useWorkspace();
   const { ownerId } = useAuth();
+  const confirm = useConfirm();
   const [list, setList] = useState<DecryptedLocation[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [draft, setDraft] = useState<{ name: string; profile: LocationProfile } | null>(null);
@@ -101,7 +104,7 @@ export function LocationsPage() {
   }
 
   async function removeLocation(id: string) {
-    if (!window.confirm('删除这个地点？')) return;
+    if (!(await confirm({ title: '删除这个地点？', confirmLabel: '删除', danger: true }))) return;
     if (selectedRef.current === id) {
       if (timer.current) {
         window.clearTimeout(timer.current);
@@ -126,22 +129,26 @@ export function LocationsPage() {
         actions={
           <>
             <div className="flex overflow-hidden rounded-md border border-line">
-              <button
-                type="button"
-                title="列表视图"
-                className={view === 'list' ? 'flex h-7 w-7 items-center justify-center bg-ink text-white' : 'flex h-7 w-7 items-center justify-center text-muted'}
-                onClick={() => setView('list')}
-              >
-                <List size={13} />
-              </button>
-              <button
-                type="button"
-                title="表格视图"
-                className={view === 'table' ? 'flex h-7 w-7 items-center justify-center bg-ink text-white' : 'flex h-7 w-7 items-center justify-center text-muted'}
-                onClick={() => setView('table')}
-              >
-                <Table2 size={13} />
-              </button>
+              <Tooltip label="列表视图">
+                <button
+                  type="button"
+                  aria-label="列表视图"
+                  className={view === 'list' ? 'flex h-7 w-7 items-center justify-center bg-ink text-white' : 'flex h-7 w-7 items-center justify-center text-muted'}
+                  onClick={() => setView('list')}
+                >
+                  <List size={13} />
+                </button>
+              </Tooltip>
+              <Tooltip label="表格视图">
+                <button
+                  type="button"
+                  aria-label="表格视图"
+                  className={view === 'table' ? 'flex h-7 w-7 items-center justify-center bg-ink text-white' : 'flex h-7 w-7 items-center justify-center text-muted'}
+                  onClick={() => setView('table')}
+                >
+                  <Table2 size={13} />
+                </button>
+              </Tooltip>
             </div>
             <EncryptedTag />
             <button className="btn" onClick={() => void addLocation()}>
@@ -226,14 +233,16 @@ export function LocationsPage() {
                       value={draft.name}
                       onChange={(event) => patchName(event.target.value)}
                     />
-                    <button
-                      type="button"
-                      title="删除地点"
-                      className="rounded p-1.5 text-[#9a9188] hover:bg-black/5 hover:text-danger"
-                      onClick={() => void removeLocation(selectedId as string)}
-                    >
-                      <Trash2 size={14} />
-                    </button>
+                    <Tooltip label="删除地点">
+                      <button
+                        type="button"
+                        aria-label="删除地点"
+                        className="rounded p-1.5 text-[#9a9188] hover:bg-black/5 hover:text-danger"
+                        onClick={() => void removeLocation(selectedId as string)}
+                      >
+                        <Trash2 size={14} />
+                      </button>
+                    </Tooltip>
                   </div>
 
                   <FieldRow label="类型">
