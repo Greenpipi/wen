@@ -3,20 +3,32 @@ import react from '@vitejs/plugin-react';
 import { VitePWA } from 'vite-plugin-pwa';
 import path from 'node:path';
 
+const buildId =
+  process.env.GITHUB_SHA?.slice(0, 7) ?? new Date().toISOString().slice(5, 16).replace('T', ' ');
+
 export default defineConfig({
   base: process.env.VITE_BASE_PATH || '/',
   define: {
     'process.env.IS_PREACT': JSON.stringify('false'),
-    __BUILD_ID__: JSON.stringify(
-      process.env.GITHUB_SHA?.slice(0, 7) ??
-        new Date().toISOString().slice(5, 16).replace('T', ' '),
-    ),
+    __BUILD_ID__: JSON.stringify(buildId),
   },
   resolve: {
     alias: { '@': path.resolve(__dirname, 'src') },
   },
   plugins: [
     react(),
+    {
+      // 构建版本清单，客户端据此发现 iOS PWA 是否还在跑旧缓存
+      name: 'emit-version',
+      apply: 'build',
+      generateBundle() {
+        this.emitFile({
+          type: 'asset',
+          fileName: 'version.json',
+          source: JSON.stringify({ build: buildId }),
+        });
+      },
+    },
     {
       // GitHub Pages 无法设置响应头，生产构建时注入 CSP（开发模式不注入，避免阻断 HMR）
       name: 'inject-csp',
