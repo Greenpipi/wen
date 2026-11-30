@@ -31,10 +31,17 @@ interface DocHit {
   snippet: string;
 }
 
+interface CrossHit {
+  kind: 'doc' | 'character' | 'location' | 'foreshadow';
+  id: string;
+  title: string;
+  snippet: string;
+}
+
 interface CrossGroup {
   projectId: string;
   projectTitle: string;
-  hits: DocHit[];
+  hits: CrossHit[];
 }
 
 function stripHtml(html: string): string {
@@ -82,6 +89,16 @@ export function SearchPage() {
   const [crossGroups, setCrossGroups] = useState<CrossGroup[]>([]);
   const [crossBusy, setCrossBusy] = useState(false);
   const crossCacheRef = useRef<Map<string, { id: string; title: string; plain: string }[]>>(new Map());
+  const crossLibraryCacheRef = useRef<
+    Map<
+      string,
+      {
+        characters: { id: string; text: string; name: string }[];
+        locations: { id: string; text: string; name: string }[];
+        foreshadows: { id: string; text: string; title: string }[];
+      }
+    >
+  >(new Map());
   const [characters, setCharacters] = useState<DecryptedCharacter[]>([]);
   const [locations, setLocations] = useState<DecryptedLocation[]>([]);
   const [foreshadows, setForeshadows] = useState<DecryptedForeshadow[]>([]);
@@ -190,11 +207,50 @@ export function SearchPage() {
           plainDocs = loaded;
           crossCacheRef.current.set(proj.id, loaded);
         }
-        const hits: DocHit[] = [];
+        let library = crossLibraryCacheRef.current.get(proj.id);
+        if (!library) {
+          const projKey = await getProjectKey(proj.id);
+          const [chars, locs, fores] = await Promise.all([
+            listCharacters(projKey, proj.id),
+            listLocations(projKey, proj.id),
+            listForeshadows(projKey, proj.id),
+          ]);
+          library = {
+            characters: chars.map((item) => ({
+              id: item.id,
+              name: item.name,
+              text: `${item.name} ${item.profile.identity ?? ''} ${item.profile.notes ?? ''}`,
+            })),
+            locations: locs.map((item) => ({
+              id: item.id,
+              name: item.name,
+              text: `${item.name} ${item.profile.description ?? ''} ${item.profile.notes ?? ''}`,
+            })),
+            foreshadows: fores.map((item) => ({
+              id: item.id,
+              title: item.title,
+              text: `${item.title} ${item.description}`,
+            })),
+          };
+          crossLibraryCacheRef.current.set(proj.id, library);
+        }
+        const hits: CrossHit[] = [];
         for (const doc of plainDocs) {
           if (!`${doc.title} ${doc.plain}`.toLowerCase().includes(lower)) continue;
-          hits.push({ id: doc.id, title: doc.title, snippet: makeSnippet(doc.plain, q) });
+          hits.push({ kind: 'doc', id: doc.id, title: doc.title, snippet: makeSnippet(doc.plain, q) });
           if (hits.length >= 20) break;
+        }
+        for (const item of library.characters) {
+          if (hits.length >= 20 || !item.text.toLowerCase().includes(lower)) continue;
+          hits.push({ kind: 'character', id: item.id, title: item.name, snippet: makeSnippet(item.text, q) });
+        }
+        for (const item of library.locations) {
+          if (hits.length >= 20 || !item.text.toLowerCase().includes(lower)) continue;
+          hits.push({ kind: 'location', id: item.id, title: item.name, snippet: makeSnippet(item.text, q) });
+        }
+        for (const item of library.foreshadows) {
+          if (hits.length >= 20 || !item.text.toLowerCase().includes(lower)) continue;
+          hits.push({ kind: 'foreshadow', id: item.id, title: item.title, snippet: makeSnippet(item.text, q) });
         }
         if (hits.length) groups.push({ projectId: proj.id, projectTitle: proj.title, hits });
         if (groups.length >= 8) break;
@@ -466,22 +522,51 @@ export function SearchPage() {
                     <div key={group.projectId}>
                       <div className="mb-1 px-1 text-[11px] text-muted">{group.projectTitle}</div>
                       <div className="space-y-1.5">
-                        {group.hits.map((hit) => (
-                          <button
-                            key={`${group.projectId}-${hit.id}`}
-                            type="button"
-                            onClick={() => navigate(`/p/${group.projectId}/d/${hit.id}`)}
-                            className="flex w-full items-start gap-2 rounded-md border border-line bg-white px-3 py-2 text-left hover:border-line-strong"
-                          >
-                            <FileText size={14} className="mt-0.5 shrink-0 text-[#8a8378]" />
-                            <span className="min-w-0">
-                              <span className="block text-[13px] text-ink">{hit.title}</span>
-                              <span className="mt-0.5 block text-[11px] leading-5 text-muted">
-                                <Highlight text={hit.snippet} query={q} />
+                        {group.hits.map((hit) => {
+                          const target =
+                            hit.kind === 'doc'
+                              ? `/p/${group.projectId}/d/${hit.id}`
+                              : hit.kind === 'character'
+                                ? `/p/${group.projectId}/x/characters`
+                                : hit.kind === 'location'
+                                  ? `/p/${group.projectId}/x/locations`
+                                  : `/p/${group.projectId}/x/foreshadows`;
+                          const kindLabel =
+                            hit.kind === 'doc'
+                              ? '正文'
+                              : hit.kind === 'character'
+                                ? '人物'
+                                : hit.kind === 'location'
+                                  ? '地点'
+                                  : '伏笔';
+                          const Icon =
+                            hit.kind === 'doc'
+                              ? FileText
+                              : hit.kind === 'character'
+                                ? UserRound
+                                : hit.kind === 'location'
+                                  ? MapPin
+                                  : Anchor;
+                          return (
+                            <button
+                              key={`${group.projectId}-${hit.kind}-${hit.id}`}
+                              type="button"
+                              onClick={() => navigate(target)}
+                              className="flex w-full items-start gap-2 rounded-md border border-line bg-white px-3 py-2 text-left hover:border-line-strong"
+                            >
+                              <Icon size={14} className="mt-0.5 shrink-0 text-[#8a8378]" />
+                              <span className="min-w-0">
+                                <span className="block text-[13px] text-ink">
+                                  <span className="mr-1.5 rounded bg-[#f2f0ec] px-1 py-0.5 text-[9px] text-muted">{kindLabel}</span>
+                                  {hit.title}
+                                </span>
+                                <span className="mt-0.5 block text-[11px] leading-5 text-muted">
+                                  <Highlight text={hit.snippet} query={q} />
+                                </span>
                               </span>
-                            </span>
-                          </button>
-                        ))}
+                            </button>
+                          );
+                        })}
                       </div>
                     </div>
                   ))}

@@ -82,11 +82,15 @@ export function TimelineView() {
     });
   }, [rows, mode]);
 
-  // 伏笔按“计划回收的章节”挂到对应卡片
+  // 伏笔同时挂到「埋设章」和「计划回收章」，两处都能在时间线上看到
   function badgesFor(id: string) {
-    return foreshadows
-      .filter((item) => item.plannedPayoffDocumentId === id)
-      .filter((item) => (audience === 'author' ? true : item.status === 'paid_off'));
+    const badges: { key: string; item: DecryptedForeshadow; phase: 'planted' | 'payoff' }[] = [];
+    for (const item of foreshadows) {
+      if (audience === 'reader' && item.status !== 'paid_off') continue;
+      if (item.plantedDocumentId === id) badges.push({ key: `p-${item.id}`, item, phase: 'planted' });
+      if (item.plannedPayoffDocumentId === id) badges.push({ key: `y-${item.id}`, item, phase: 'payoff' });
+    }
+    return badges;
   }
 
   return (
@@ -140,16 +144,16 @@ export function TimelineView() {
                       </div>
                       {badges.length > 0 && (
                         <div className="mt-1.5 flex flex-wrap gap-1">
-                          {badges.map((item) => (
+                          {badges.map(({ key, item, phase }) => (
                             <span
-                              key={item.id}
+                              key={key}
                               className={clsx(
                                 'max-w-full truncate rounded px-1.5 py-0.5 text-[9px]',
-                                importanceClass(item.importance, item.status === 'paid_off'),
+                                importanceClass(item.importance, phase === 'payoff' && item.status === 'paid_off'),
                               )}
                               title={item.description}
                             >
-                              {item.status === 'paid_off' ? '已回收 · ' : '伏笔 · '}
+                              {phase === 'planted' ? '埋设 · ' : item.status === 'paid_off' ? '已回收 · ' : '回收 · '}
                               {item.title}
                             </span>
                           ))}

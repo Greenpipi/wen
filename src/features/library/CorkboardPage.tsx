@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
-import { Check, ImagePlus, Plus, Settings2, StickyNote } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from 'react';
+import { Check, GripVertical, ImagePlus, Plus, Settings2, StickyNote } from 'lucide-react';
 import clsx from 'clsx';
 import { useWorkspace } from '@/features/workspace/WorkspaceContext';
 import { loadDocument, placeDocument, saveDocumentContent, type DecryptedDocument } from '@/lib/db/repo';
@@ -242,8 +242,7 @@ export function CorkboardPage() {
   }
 
   // 松手时按当前指针位置重排，而不是只认“正好落在某张卡上”
-  async function applyDrop(clientX: number, clientY: number) {
-    const id = dragId;
+  async function applyDrop(id: string, clientX: number, clientY: number) {
     setDragId(null);
     setDropBeforeId(null);
     setDropActive(false);
@@ -256,6 +255,55 @@ export function CorkboardPage() {
     const parentId = containerId === 'root' ? null : containerId;
     await placeDocument(id, parentId, ids);
     await reloadDocs();
+    markSyncing();
+  }
+
+  // 触屏没有原生 HTML5 drag，用 Pointer 事件模拟按住拖动
+  function startPointerDrag(event: ReactPointerEvent<HTMLElement>, id: string) {
+    if (!canReorder || event.pointerType === 'mouse') return;
+    event.preventDefault();
+    event.stopPropagation();
+    event.currentTarget.setPointerCapture(event.pointerId);
+    setDragId(id);
+    setDropBeforeId(null);
+    setDropActive(true);
+  }
+
+  function movePointerDrag(event: ReactPointerEvent<HTMLElement>) {
+    if (!dragId || event.pointerType === 'mouse') return;
+    setDropBeforeId(computeDropBeforeId(event.clientX, event.clientY, dragId));
+    setDropActive(true);
+  }
+
+  function endPointerDrag(event: ReactPointerEvent<HTMLElement>) {
+    if (!dragId || event.pointerType === 'mouse') return;
+    void applyDrop(dragId, event.clientX, event.clientY);
+  }
+
+  // 软木板上原地新建卡片，不跳进编辑器
+  async function createCardInPlace() {
+    const parentId = containerId === 'root' ? null : containerId;
+    const id = await addDoc(parentId, newType, { openEditor: false });
+    if (id) setSelected(id);
+  }
+
+  // 直接在板上改标签 / 状态，写回文档元数据
+  async function saveCardMeta(card: CardData, patch: { label?: string; status?: string }) {
+    if (!key) return;
+    const loaded = await loadDocument(key, card.doc.id);
+    const meta = { ...(loaded?.meta ?? {}), ...patch };
+    await saveDocumentContent(key, { id: card.doc.id, content: loaded?.content ?? '', meta });
+    setCards((prev) =>
+      prev.map((item) =>
+        item.doc.id === card.doc.id
+          ? {
+              ...item,
+              label: meta.label ?? '',
+              status: meta.status ?? '',
+            }
+          : item,
+      ),
+    );
     markSyncing();
   }
 
@@ -370,7 +418,7 @@ export function CorkboardPage() {
                 <Settings2 size={14} />
               </button>
             </Tooltip>
-            <button className="btn" onClick={() => void addDoc(containerId === 'root' ? null : containerId, newType)}>
+            <button className="btn" onClick={() => void createCardInPlace()}>
               <Plus size={14} /> 新建{newType === 'scene' ? '场景' : '章节'}
             </button>
           </>
@@ -441,6 +489,28 @@ export function CorkboardPage() {
           <button className="btn px-2 py-1 text-[11px]" onClick={() => selectDoc(selectedCard.doc.id)}>
             打开
           </button>
+          <Select
+            size="sm"
+            className="w-[132px]"
+            value={selectedCard.label}
+            options={[
+              { value: '', label: '无标签' },
+              ...metadataConfig.labels.map((option) => ({ value: option.value, label: option.label })),
+            ]}
+            onChange={(value) => void saveCardMeta(selectedCard, { label: value })}
+            ariaLabel="卡片标签"
+          />
+          <Select
+            size="sm"
+            className="w-[132px]"
+            value={selectedCard.status}
+            options={[
+              { value: '', label: '无状态' },
+              ...metadataConfig.statuses.map((option) => ({ value: option.value, label: option.label })),
+            ]}
+            onChange={(value) => void saveCardMeta(selectedCard, { status: value })}
+            ariaLabel="卡片状态"
+          />
           {destinations.length > 0 && (
             <label className="ml-auto flex items-center gap-1 text-faint">
               移动到
@@ -480,7 +550,7 @@ export function CorkboardPage() {
         onDrop={(event) => {
           if (!dragId) return;
           event.preventDefault();
-          void applyDrop(event.clientX, event.clientY);
+          void applyDrop(dragId, event.clientX, event.clientY);
         }}
       >
         <div className="mx-auto max-w-[1180px] px-5 py-6">
@@ -535,8 +605,12 @@ export function CorkboardPage() {
                       isDropBefore && 'ring-2 ring-brand ring-offset-1',
                       dragId === card.doc.id && 'opacity-50',
                     )}
+                    style={labelOption ? { backgroundColor: `${labelOption.color}1f` } : undefined}
                   >
-                    <span className="absolute left-1/2 top-1.5 h-2.5 w-2.5 -translate-x-1/2 rounded-full bg-[#b94b3d] shadow-[inset_0_-1px_2px_rgba(0,0,0,0.35),0_1px_1px_rgba(0,0,0,0.25)]" />
+                    <span
+                      className="absolute left-1/2 top-1.5 h-2.5 w-2.5 -translate-x-1/2 rounded-full shadow-[inset_0_-1px_2px_rgba(0,0,0,0.35),0_1px_1px_rgba(0,0,0,0.25)]"
+                      style={{ backgroundColor: labelOption?.color ?? '#b94b3d' }}
+                    />
                     <div className="flex items-center gap-1.5 text-[10px] text-[#a49a89]">
                       <span className="font-mono">#{index + 1}</span>
                       <span className="truncate">{card.doc.type === 'scene' ? '场景' : card.doc.type === 'part' ? '卷' : '章节'}</span>
@@ -572,12 +646,27 @@ export function CorkboardPage() {
                         ))}
                       </div>
                     )}
+                    {canReorder && (
+                      <button
+                        type="button"
+                        aria-label="拖动排序"
+                        className="absolute right-1.5 top-1.5 touch-none rounded bg-black/5 p-1 text-[#7b7468] opacity-60 transition-opacity group-hover:opacity-100 focus:opacity-100"
+                        style={{ cursor: 'grab' }}
+                        onPointerDown={(event) => startPointerDrag(event, card.doc.id)}
+                        onPointerMove={movePointerDrag}
+                        onPointerUp={endPointerDrag}
+                        onPointerCancel={endPointerDrag}
+                        onClick={(event) => event.stopPropagation()}
+                      >
+                        <GripVertical size={11} />
+                      </button>
+                    )}
                     {isSelected && (
                       <Tooltip label="打开编辑器">
                         <button
                           type="button"
                           aria-label="打开编辑器"
-                          className="absolute right-1.5 top-1.5 rounded bg-black/5 p-1 text-[#7b7468] opacity-0 transition-opacity group-hover:opacity-100 focus:opacity-100"
+                          className="absolute right-1.5 top-7 rounded bg-black/5 p-1 text-[#7b7468] opacity-0 transition-opacity group-hover:opacity-100 focus:opacity-100"
                           onClick={(event) => {
                             event.stopPropagation();
                             selectDoc(card.doc.id);

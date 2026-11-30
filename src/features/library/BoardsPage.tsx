@@ -417,23 +417,53 @@ export function BoardsPage() {
     const cellH = Math.max(...groups.map((group) => group.height)) + 60;
 
     const moved = new Map<string, El>();
+    const placements: { cx: number; cy: number; dx: number; dy: number }[] = [];
     groups.forEach((group, index) => {
       const dx = 80 + (index % cols) * cellW - group.minX;
       const dy = 80 + Math.floor(index / cols) * cellH - group.minY;
+      placements.push({
+        cx: (group.minX + group.minX + group.width) / 2,
+        cy: (group.minY + group.minY + group.height) / 2,
+        dx,
+        dy,
+      });
       for (const el of group.items) moved.set(el.id, { ...el, x: el.x + dx, y: el.y + dy });
     });
+    const originalById = new Map(elements.map((el) => [el.id, el]));
 
-    // 绑定的箭头按两端卡片的新位置重算
+    // 绑定的箭头按两端卡片的新位置重算；未绑定或只绑定一端的箭头跟随最近的卡片组位移
     const nextElements = elements.map((el) => {
       if (el.type !== 'arrow') return moved.get(el.id) ?? el;
       const start = el.startBinding?.elementId ? moved.get(el.startBinding.elementId) : undefined;
       const end = el.endBinding?.elementId ? moved.get(el.endBinding.elementId) : undefined;
-      if (!start || !end) return el;
-      const x1 = start.x + (start.width ?? 0) / 2;
-      const y1 = start.y + (start.height ?? 0);
-      const x2 = end.x + (end.width ?? 0) / 2;
-      const y2 = end.y;
-      return { ...el, x: x1, y: y1, width: x2 - x1, height: y2 - y1, points: [[0, 0], [x2 - x1, y2 - y1]] };
+      if (start && end) {
+        const x1 = start.x + (start.width ?? 0) / 2;
+        const y1 = start.y + (start.height ?? 0);
+        const x2 = end.x + (end.width ?? 0) / 2;
+        const y2 = end.y;
+        return { ...el, x: x1, y: y1, width: x2 - x1, height: y2 - y1, points: [[0, 0], [x2 - x1, y2 - y1]] };
+      }
+      // 只有一端绑定：沿用那一端的实际位移
+      const boundId = el.startBinding?.elementId ?? el.endBinding?.elementId;
+      const boundMoved = boundId ? moved.get(boundId) : undefined;
+      const boundOriginal = boundId ? originalById.get(boundId) : undefined;
+      if (boundMoved && boundOriginal) {
+        return { ...el, x: el.x + (boundMoved.x - boundOriginal.x), y: el.y + (boundMoved.y - boundOriginal.y) };
+      }
+      // 完全未绑定：按箭头中点找最近的卡片组，整体平移，保持与图的相对位置
+      if (!placements.length) return el;
+      const cx = el.x + (el.width ?? 0) / 2;
+      const cy = el.y + (el.height ?? 0) / 2;
+      let nearest = placements[0];
+      let best = Number.POSITIVE_INFINITY;
+      for (const placement of placements) {
+        const dist = (placement.cx - cx) ** 2 + (placement.cy - cy) ** 2;
+        if (dist < best) {
+          best = dist;
+          nearest = placement;
+        }
+      }
+      return { ...el, x: el.x + nearest.dx, y: el.y + nearest.dy };
     });
 
     api?.updateScene?.({ elements: nextElements });
@@ -624,7 +654,7 @@ export function BoardsPage() {
             <div className="mb-3 flex items-start justify-between gap-2">
               <div>
                 <div className="text-[13px] font-medium text-ink">画板历史</div>
-                <div className="mt-0.5 text-[10px] text-faint">每分钟最多一份，保留最近 20 个版本，仅在本机</div>
+                <div className="mt-0.5 text-[10px] text-faint">每分钟最多一份，保留最近 20 个版本，会随作品同步到云端</div>
               </div>
               <button
                 type="button"

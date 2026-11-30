@@ -36,7 +36,7 @@ import {
 import { ideasKey } from '@/lib/crypto';
 import { countWords } from '@/lib/text/wordCount';
 import { pullProjectDocuments, pullProjectLibrary, pullProjects, pushDirty, schedulePush } from '@/lib/sync';
-import { preserveRemoteConflicts, type ConflictResult } from '@/lib/sync/conflicts';
+import { preserveLibraryConflicts, preserveRemoteConflicts, type ConflictResult } from '@/lib/sync/conflicts';
 import { useAuth } from '@/features/auth/AuthContext';
 import { useVault } from '@/features/auth/VaultContext';
 
@@ -57,7 +57,7 @@ interface WorkspaceValue {
   saveMetadataConfig: (config: MetadataConfig) => Promise<void>;
   updateDraft: (patch: { content?: string; meta?: DocMeta }) => void;
   renameDoc: (id: string, title: string) => Promise<void>;
-  addDoc: (parentId: string | null, type: DocType) => Promise<void>;
+  addDoc: (parentId: string | null, type: DocType, options?: { openEditor?: boolean }) => Promise<string | null>;
   removeDoc: (id: string) => Promise<void>;
   moveDoc: (id: string, parentId: string | null, beforeId: string | null) => Promise<void>;
   deleteProject: (id: string) => Promise<void>;
@@ -210,9 +210,13 @@ export function WorkspaceProvider({
           lastConflictCheckRef.current = now;
           try {
             const conflicts = await preserveRemoteConflicts(projKey, ownerId, projectId);
-            if (conflicts.count > 0) {
-              setConflictNotice(conflicts);
-              await reloadDocsRef.current?.();
+            const libraryConflicts = await preserveLibraryConflicts(projKey, ownerId, projectId);
+            if (conflicts.count > 0 || libraryConflicts.count > 0) {
+              setConflictNotice({
+                count: conflicts.count + libraryConflicts.count,
+                titles: [...conflicts.titles, ...libraryConflicts.titles],
+              });
+              if (conflicts.count > 0) await reloadDocsRef.current?.();
             }
           } catch {
             // 冲突检测失败不阻断正常保存
@@ -326,7 +330,14 @@ export function WorkspaceProvider({
               await pullProjectLibrary(ownerId, projectId);
               // 打开作品时先处理多端冲突，再补推离线修改，避免静默覆盖云端
               const conflicts = await preserveRemoteConflicts(projKey, ownerId, projectId).catch(() => null);
-              if (conflicts && conflicts.count > 0 && active) setConflictNotice(conflicts);
+              const libraryConflicts = await preserveLibraryConflicts(projKey, ownerId, projectId).catch(() => null);
+              const totalCount = (conflicts?.count ?? 0) + (libraryConflicts?.count ?? 0);
+              if (totalCount > 0 && active) {
+                setConflictNotice({
+                  count: totalCount,
+                  titles: [...(conflicts?.titles ?? []), ...(libraryConflicts?.titles ?? [])],
+                });
+              }
               // 打开作品时把上次离线/未完成的修改补推一次
               await pushDirty(ownerId);
               if (!active) return;
@@ -483,9 +494,9 @@ export function WorkspaceProvider({
   );
 
   const addDoc = useCallback(
-    async (parentId: string | null, type: DocType) => {
+    async (parentId: string | null, type: DocType, options?: { openEditor?: boolean }) => {
       const key = keyRef.current;
-      if (!key) return;
+      if (!key) return null;
       const siblings = docs.filter((doc) => doc.parentId === parentId);
       const sortOrder = siblings.length ? Math.max(...siblings.map((doc) => doc.sortOrder)) + 1 : 0;
       const created = await createDocument(key, {
@@ -499,7 +510,10 @@ export function WorkspaceProvider({
       titleCacheRef.current.set(created.id, created.title);
       await reloadDocs();
       if (hasCloud) scheduleSyncPush();
-      navigateRef.current(`/p/${projectId}/d/${created.id}`);
+      if (options?.openEditor !== false) {
+        navigateRef.current(`/p/${projectId}/d/${created.id}`);
+      }
+      return created.id;
     },
     [docs, ownerId, projectId, reloadDocs, hasCloud],
   );

@@ -41,6 +41,7 @@ export function ForeshadowsPage() {
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
   const [importance, setImportance] = useState<'low' | 'medium' | 'high'>('medium');
+  const [plantedDoc, setPlantedDoc] = useState('');
   const [payoffDoc, setPayoffDoc] = useState('');
 
   const docTitle = useMemo(() => {
@@ -68,12 +69,14 @@ export function ForeshadowsPage() {
       title: title.trim(),
       description: description.trim(),
       importance,
+      plantedDocumentId: plantedDoc || null,
       plannedPayoffDocumentId: payoffDoc || null,
     });
     setList((prev) => [created, ...prev]);
     setTitle('');
     setDescription('');
     setImportance('medium');
+    setPlantedDoc('');
     setPayoffDoc('');
     setComposer(false);
     markSyncing();
@@ -88,6 +91,8 @@ export function ForeshadowsPage() {
           ? {
               ...row,
               ...patch,
+              plantedDocumentId:
+                patch.plantedDocumentId !== undefined ? patch.plantedDocumentId : row.plantedDocumentId,
               plannedPayoffDocumentId:
                 patch.plannedPayoffDocumentId !== undefined ? patch.plannedPayoffDocumentId : row.plannedPayoffDocumentId,
             }
@@ -172,6 +177,17 @@ export function ForeshadowsPage() {
               />
               <Select
                 className="min-w-[140px]"
+                value={plantedDoc}
+                searchable
+                searchPlaceholder="搜索章节…"
+                options={[
+                  { value: '', label: '埋设章节（可选）' },
+                  ...docs.map((doc) => ({ value: doc.id, label: doc.title })),
+                ]}
+                onChange={(value) => setPlantedDoc(value)}
+              />
+              <Select
+                className="min-w-[140px]"
                 value={payoffDoc}
                 searchable
                 searchPlaceholder="搜索章节…"
@@ -217,6 +233,7 @@ export function ForeshadowsPage() {
                       <th className="px-3 py-2 font-medium">标题</th>
                       <th className="px-3 py-2 font-medium">状态</th>
                       <th className="px-3 py-2 font-medium">重要度</th>
+                      <th className="px-3 py-2 font-medium">埋设章</th>
                       <th className="px-3 py-2 font-medium">计划回收</th>
                       <th className="px-3 py-2 font-medium">更新时间</th>
                     </tr>
@@ -238,6 +255,7 @@ export function ForeshadowsPage() {
                           </span>
                         </td>
                         <td className="px-3 py-2 text-muted">{IMPORTANCE_LABEL[item.importance]}</td>
+                        <td className="px-3 py-2 text-muted">{item.plantedDocumentId ? docTitle(item.plantedDocumentId) : '—'}</td>
                         <td className="px-3 py-2 text-muted">{item.plannedPayoffDocumentId ? docTitle(item.plannedPayoffDocumentId) : '—'}</td>
                         <td className="px-3 py-2 text-faint">{new Date(item.updatedAt).toLocaleDateString('zh-CN')}</td>
                       </tr>
@@ -262,6 +280,7 @@ export function ForeshadowsPage() {
                         <span className="mt-0.5 flex flex-wrap items-center gap-x-2 text-[11px] text-faint">
                           <span className={clsx('rounded px-1.5 py-0.5', STATUS_STYLE[item.status])}>{STATUS_LABEL[item.status]}</span>
                           <span>重要度 {IMPORTANCE_LABEL[item.importance]}</span>
+                          {item.plantedDocumentId && <span>埋设于 {docTitle(item.plantedDocumentId)}</span>}
                           {item.plannedPayoffDocumentId && <span>计划回收于 {docTitle(item.plannedPayoffDocumentId)}</span>}
                         </span>
                       </span>
@@ -298,6 +317,17 @@ export function ForeshadowsPage() {
                           />
                           <Select
                             className="min-w-[140px]"
+                            value={item.plantedDocumentId ?? ''}
+                            searchable
+                            searchPlaceholder="搜索章节…"
+                            options={[
+                              { value: '', label: '埋设章节（可选）' },
+                              ...docs.map((doc) => ({ value: doc.id, label: doc.title })),
+                            ]}
+                            onChange={(value) => void update(item.id, { plantedDocumentId: value || null })}
+                          />
+                          <Select
+                            className="min-w-[140px]"
                             value={item.plannedPayoffDocumentId ?? ''}
                             searchable
                             searchPlaceholder="搜索章节…"
@@ -309,7 +339,12 @@ export function ForeshadowsPage() {
                           />
                           {item.plannedPayoffDocumentId && (
                             <button className="text-[11px] text-brand" onClick={() => selectDoc(item.plannedPayoffDocumentId as string)}>
-                              跳到该章
+                              跳到回收章
+                            </button>
+                          )}
+                          {item.plantedDocumentId && (
+                            <button className="text-[11px] text-brand" onClick={() => selectDoc(item.plantedDocumentId as string)}>
+                              跳到埋设章
                             </button>
                           )}
                           <span className="ml-auto">

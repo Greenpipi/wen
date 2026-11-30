@@ -107,8 +107,8 @@ function WorkspaceShell({ section }: { section?: string }) {
               <div className="flex-1">
                 <p className="font-medium">云端有另一版更新，已保留为冲突副本</p>
                 <p className="mt-0.5 text-amber-800/80">
-                  本机修改仍是主文档；云端那一版已另存为「{conflictNotice.titles.slice(0, 2).join('、')}
-                  {conflictNotice.titles.length > 2 ? ` 等 ${conflictNotice.titles.length} 篇` : ''}」的副本。
+                  本机修改仍是主版本；云端那一版已另存为「{conflictNotice.titles.slice(0, 2).join('、')}
+                  {conflictNotice.titles.length > 2 ? ` 等 ${conflictNotice.titles.length} 项` : ''}」的副本。
                 </p>
               </div>
               <button

@@ -7,7 +7,7 @@ const memory = new Map<string, number>();
 export function readScroll(key: string): number | null {
   if (memory.has(key)) return memory.get(key)!;
   try {
-    const raw = sessionStorage.getItem(`wen.scroll:${key}`);
+    const raw = localStorage.getItem(`wen.scroll:${key}`);
     if (raw == null) return null;
     const value = Number(raw);
     return Number.isFinite(value) ? value : null;
@@ -20,7 +20,7 @@ export function writeScroll(key: string, top: number): void {
   const value = Math.max(0, Math.round(top));
   memory.set(key, value);
   try {
-    sessionStorage.setItem(`wen.scroll:${key}`, String(value));
+    localStorage.setItem(`wen.scroll:${key}`, String(value));
   } catch {
     // 隐私模式或存储已满时忽略，内存里仍保留
   }

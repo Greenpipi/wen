@@ -76,7 +76,7 @@ export function ReadingPage() {
     let stored: string | null = null;
     if (projectId) {
       try {
-        stored = sessionStorage.getItem(`wen.read-sel:${projectId}`);
+        stored = localStorage.getItem(`wen.read-sel:${projectId}`);
       } catch {
         stored = null;
       }
@@ -88,7 +88,7 @@ export function ReadingPage() {
   useEffect(() => {
     if (!projectId || !selectedId) return;
     try {
-      sessionStorage.setItem(`wen.read-sel:${projectId}`, selectedId);
+      localStorage.setItem(`wen.read-sel:${projectId}`, selectedId);
     } catch {
       // 隐私模式下写入失败不影响阅读
     }

@@ -50,6 +50,8 @@ export interface LocalCharacter {
   updated_at: string;
   deleted_at: string | null;
   dirty: 0 | 1;
+  /** 上次成功同步时云端对应的 updated_at；用于识别另一端已更新 */
+  base_updated_at?: string;
 }
 
 export interface LocalLocation {
@@ -63,6 +65,7 @@ export interface LocalLocation {
   updated_at: string;
   deleted_at: string | null;
   dirty: 0 | 1;
+  base_updated_at?: string;
 }
 
 export type AnnotationKind = 'note' | 'patch' | 'question' | 'foreshadow_setup' | 'foreshadow_payoff';
@@ -93,12 +96,14 @@ export interface LocalForeshadow {
   description_ct: string | null;
   status: 'planted' | 'paid_off' | 'abandoned';
   importance: 'low' | 'medium' | 'high';
+  planted_document_id: string | null;
   planned_payoff_document_id: string | null;
   notes_ct: string | null;
   created_at: string;
   updated_at: string;
   deleted_at: string | null;
   dirty: 0 | 1;
+  base_updated_at?: string;
 }
 
 export type BoardKind = 'freeform' | 'character_map' | 'timeline';
@@ -116,6 +121,7 @@ export interface LocalBoard {
   updated_at: string;
   deleted_at: string | null;
   dirty: 0 | 1;
+  base_updated_at?: string;
 }
 
 export interface LocalInspiration {
@@ -195,6 +201,7 @@ export interface LocalRelationship {
   updated_at: string;
   deleted_at: string | null;
   dirty: 0 | 1;
+  base_updated_at?: string;
 }
 
 export interface LocalInspirationUsage {

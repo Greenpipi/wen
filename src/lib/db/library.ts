@@ -337,6 +337,7 @@ export interface DecryptedForeshadow {
   description: string;
   status: 'planted' | 'paid_off' | 'abandoned';
   importance: 'low' | 'medium' | 'high';
+  plantedDocumentId: string | null;
   plannedPayoffDocumentId: string | null;
   notes: string;
   createdAt: string;
@@ -355,6 +356,7 @@ async function decryptForeshadow(key: CryptoKey, row: LocalForeshadow): Promise<
     description: await decryptText(key, row.description_ct, fsDescAad(row.id)),
     status: row.status,
     importance: row.importance,
+    plantedDocumentId: row.planted_document_id ?? null,
     plannedPayoffDocumentId: row.planned_payoff_document_id,
     notes: await decryptText(key, row.notes_ct, fsNotesAad(row.id)),
     createdAt: row.created_at,
@@ -376,6 +378,7 @@ export async function createForeshadow(
     title: string;
     description?: string;
     importance?: 'low' | 'medium' | 'high';
+    plantedDocumentId?: string | null;
     plannedPayoffDocumentId?: string | null;
   },
 ): Promise<DecryptedForeshadow> {
@@ -389,6 +392,7 @@ export async function createForeshadow(
     description_ct: input.description ? await encryptText(key, input.description, fsDescAad(id)) : null,
     status: 'planted',
     importance: input.importance ?? 'medium',
+    planted_document_id: input.plantedDocumentId ?? null,
     planned_payoff_document_id: input.plannedPayoffDocumentId ?? null,
     notes_ct: null,
     created_at: now,
@@ -408,6 +412,7 @@ export async function updateForeshadow(
     description?: string;
     status?: 'planted' | 'paid_off' | 'abandoned';
     importance?: 'low' | 'medium' | 'high';
+    plantedDocumentId?: string | null;
     plannedPayoffDocumentId?: string | null;
   },
 ): Promise<void> {
@@ -422,6 +427,8 @@ export async function updateForeshadow(
         : row.description_ct,
     status: patch.status ?? row.status,
     importance: patch.importance ?? row.importance,
+    planted_document_id:
+      patch.plantedDocumentId !== undefined ? patch.plantedDocumentId : row.planted_document_id ?? null,
     planned_payoff_document_id:
       patch.plannedPayoffDocumentId !== undefined
         ? patch.plannedPayoffDocumentId

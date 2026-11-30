@@ -2,6 +2,7 @@ import {
   db,
   type LocalAnnotation,
   type LocalBoard,
+  type LocalBoardVersion,
   type LocalCharacter,
   type LocalCharacterAlias,
   type LocalDocument,
@@ -114,6 +115,7 @@ function foreshadowPayload(row: LocalForeshadow) {
     description_ct: row.description_ct,
     status: row.status,
     importance: row.importance,
+    planted_document_id: row.planted_document_id,
     planned_payoff_document_id: row.planned_payoff_document_id,
     notes_ct: row.notes_ct,
     created_at: row.created_at,
@@ -134,6 +136,18 @@ function boardPayload(row: LocalBoard) {
     created_at: row.created_at,
     updated_at: row.updated_at,
     deleted_at: row.deleted_at,
+  };
+}
+
+function boardVersionPayload(row: LocalBoardVersion) {
+  return {
+    id: row.id,
+    board_id: row.board_id,
+    project_id: row.project_id,
+    owner_id: row.owner_id,
+    label_ct: row.label_ct,
+    scene_ct: row.scene_ct,
+    created_at: row.created_at,
   };
 }
 
@@ -289,11 +303,34 @@ async function mergeTable(localTable: string, remote: unknown[]): Promise<number
     const item = raw as SyncRow;
     const local = (await table.get(item.id)) as SyncRow | undefined;
     if (!local) {
-      await table.put({ ...item, dirty: 0 });
+      await table.put({ ...item, dirty: 0, base_updated_at: item.updated_at });
       changed += 1;
     } else if ((local.dirty ?? 0) === 0 && item.updated_at >= local.updated_at) {
-      await table.put({ ...local, ...item, dirty: 0 });
+      await table.put({ ...local, ...item, dirty: 0, base_updated_at: item.updated_at });
       changed += 1;
+    }
+  }
+  return changed;
+}
+
+/** 画板历史快照是不可变记录：按 id 补齐，并按画板裁剪到最近 20 份。 */
+async function mergeBoardVersions(remote: unknown[]): Promise<number> {
+  let changed = 0;
+  const touched = new Set<string>();
+  for (const raw of remote) {
+    const item = raw as LocalBoardVersion;
+    const local = await db.boardVersions.get(item.id);
+    if (!local) {
+      await db.boardVersions.put({ ...item, dirty: 0 });
+      changed += 1;
+    }
+    if (item.board_id) touched.add(item.board_id);
+  }
+  for (const boardId of touched) {
+    const rows = await db.boardVersions.where('board_id').equals(boardId).toArray();
+    if (rows.length > 20) {
+      const sorted = rows.sort((a, b) => b.created_at.localeCompare(a.created_at));
+      await db.boardVersions.bulkDelete(sorted.slice(20).map((row) => row.id));
     }
   }
   return changed;
@@ -368,6 +405,16 @@ export async function pullProjectLibrary(ownerId: string, projectId: string): Pr
       .eq('owner_id', ownerId);
     if (error || !data) continue;
     changed += await mergeTable(entry.local, data);
+  }
+
+  // 画板历史快照：云端没有 updated_at，按 created_at 记录，单独合并
+  const { data: boardVersions } = await supabase
+    .from('board_versions')
+    .select('*')
+    .eq('project_id', projectId)
+    .eq('owner_id', ownerId);
+  if (boardVersions) {
+    changed += await mergeBoardVersions(boardVersions);
   }
 
   // 人物关系：云端用 type_id 关联关系类型，本地只有 category，需要按类型表映射回来
@@ -463,14 +510,14 @@ export async function pushDirty(ownerId: string): Promise<number> {
   const characters = (await db.characters.where('owner_id').equals(ownerId).toArray()).filter((row) => row.dirty === 1);
   if (characters.length) {
     await pushRows('characters', characters, characterPayload);
-    await db.characters.bulkPut(characters.map((row) => ({ ...row, dirty: 0 })));
+    await db.characters.bulkPut(characters.map((row) => ({ ...row, dirty: 0, base_updated_at: row.updated_at })));
     pushed += characters.length;
   }
 
   const locations = (await db.locations.where('owner_id').equals(ownerId).toArray()).filter((row) => row.dirty === 1);
   if (locations.length) {
     await pushRows('locations', locations, locationPayload);
-    await db.locations.bulkPut(locations.map((row) => ({ ...row, dirty: 0 })));
+    await db.locations.bulkPut(locations.map((row) => ({ ...row, dirty: 0, base_updated_at: row.updated_at })));
     pushed += locations.length;
   }
 
@@ -484,15 +531,26 @@ export async function pushDirty(ownerId: string): Promise<number> {
   const foreshadows = (await db.foreshadows.where('owner_id').equals(ownerId).toArray()).filter((row) => row.dirty === 1);
   if (foreshadows.length) {
     await pushRows('foreshadows', foreshadows, foreshadowPayload);
-    await db.foreshadows.bulkPut(foreshadows.map((row) => ({ ...row, dirty: 0 })));
+    await db.foreshadows.bulkPut(foreshadows.map((row) => ({ ...row, dirty: 0, base_updated_at: row.updated_at })));
     pushed += foreshadows.length;
   }
 
   const boards = (await db.boards.where('owner_id').equals(ownerId).toArray()).filter((row) => row.dirty === 1);
   if (boards.length) {
     await pushRows('boards', boards, boardPayload);
-    await db.boards.bulkPut(boards.map((row) => ({ ...row, dirty: 0 })));
+    await db.boards.bulkPut(boards.map((row) => ({ ...row, dirty: 0, base_updated_at: row.updated_at })));
     pushed += boards.length;
+  }
+
+  const boardVersions = (await db.boardVersions.where('owner_id').equals(ownerId).toArray()).filter((row) => row.dirty === 1);
+  if (boardVersions.length) {
+    try {
+      await pushRows('board_versions', boardVersions, boardVersionPayload);
+      await db.boardVersions.bulkPut(boardVersions.map((row) => ({ ...row, dirty: 0 })));
+      pushed += boardVersions.length;
+    } catch (error) {
+      failures.push(`board_versions: ${error instanceof Error ? error.message : String(error)}`);
+    }
   }
 
   const plans = (await db.writingPlans.where('owner_id').equals(ownerId).toArray()).filter((row) => row.dirty === 1);
@@ -550,7 +608,7 @@ export async function pushDirty(ownerId: string): Promise<number> {
       );
       if (typeError) throw new Error(`relationship_types: ${typeError.message}`);
       await pushRows('relationships', relationships, relationshipPayload);
-      await db.relationships.bulkPut(relationships.map((row) => ({ ...row, dirty: 0 })));
+      await db.relationships.bulkPut(relationships.map((row) => ({ ...row, dirty: 0, base_updated_at: row.updated_at })));
       pushed += relationships.length;
     } catch (error) {
       failures.push(`relationships: ${error instanceof Error ? error.message : String(error)}`);
