@@ -12,7 +12,7 @@ function VaultFrame({ children }: { children: React.ReactNode }) {
         <div className="mb-7 flex items-center gap-2.5">
           <BrandMark size={30} />
           <div>
-            <div className="text-[15px] font-semibold leading-tight">闻</div>
+            <div className="text-[15px] font-semibold leading-tight">闻语</div>
             <div className="text-[11px] text-faint">端到端加密</div>
           </div>
         </div>

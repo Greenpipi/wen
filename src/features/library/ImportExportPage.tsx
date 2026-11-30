@@ -186,7 +186,7 @@ export function ImportExportPage() {
         downloadFile(`${name}-AO3.html`, exportAo3Html(project.title, chapters), 'text/html');
         setMessage('已导出 AO3 可粘贴 HTML。伏笔、补丁与灵感不会进入正文。');
       } else if (kind === 'epub') {
-        const blob = await exportEpub(project.title, '闻', chapters);
+        const blob = await exportEpub(project.title, '闻语', chapters);
         downloadBlob(`${name}.epub`, blob);
         setMessage('已导出 EPUB，可直接导入阅读器或投稿平台。');
       } else {

@@ -497,8 +497,8 @@ export function Sidebar({ mobileOpen, mobileMode, onClose }: SidebarProps) {
               className="flex min-w-0 flex-1 items-center gap-2 rounded-md px-2 py-1.5 text-left transition-colors hover:bg-black/5"
               onClick={() => setSwitcherOpen((open) => !open)}
             >
-              <div className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-ink text-[12px] font-semibold text-white">
-                闻
+              <div className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-ink text-[10px] font-semibold text-white">
+                闻语
               </div>
               <div className="min-w-0 flex-1">
                 <div className="flex items-center gap-1">

@@ -38,7 +38,7 @@ export function AuthScreen() {
       <aside className="relative hidden flex-1 flex-col justify-between overflow-hidden bg-[#f2f0ec] p-12 lg:flex">
         <div className="flex items-center gap-2.5">
           <BrandMark />
-          <span className="text-[15px] font-semibold tracking-wide">闻</span>
+          <span className="text-[15px] font-semibold tracking-wide">闻语</span>
           <span className="text-[12px] text-faint">私有写作工作台</span>
         </div>
         <div className="max-w-md">
@@ -48,7 +48,7 @@ export function AuthScreen() {
             锁只该握在自己手里。
           </h1>
           <p className="mt-5 text-[13px] leading-7 text-muted">
-            稿件在浏览器内加密后再上传。Supabase 只能看到密文与必要的结构字段，无法读取任何一个字。
+            山寺归来闻好语，野花啼鸟亦欣然
           </p>
           <div className="mt-8 flex flex-wrap gap-2">
             <span className="chip">
@@ -62,7 +62,7 @@ export function AuthScreen() {
             </span>
           </div>
         </div>
-        <p className="text-[11px] text-faint">口令不会离开这台设备。忘记口令只能靠恢复码。</p>
+        <p className="text-[11px] text-faint">这个世界没有真相，只有视角</p>
         <div
           className="pointer-events-none absolute -right-20 top-1/3 h-72 w-72 rounded-full opacity-50"
           style={{ background: 'radial-gradient(circle, #e3dff8 0%, transparent 70%)' }}
@@ -74,7 +74,7 @@ export function AuthScreen() {
           <div className="mb-8 flex items-center gap-2.5 lg:hidden">
             <BrandMark size={30} />
             <div>
-              <div className="text-[15px] font-semibold">闻</div>
+              <div className="text-[15px] font-semibold">闻语</div>
               <div className="text-[11px] text-faint">私有写作工作台</div>
             </div>
           </div>

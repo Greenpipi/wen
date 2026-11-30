@@ -72,7 +72,7 @@ export function HomePage() {
       <header className="flex items-center justify-between px-6 py-5">
         <div className="flex items-center gap-2.5">
           <BrandMark size={28} />
-          <span className="text-[14px] font-semibold">闻</span>
+          <span className="text-[14px] font-semibold">闻语</span>
         </div>
         <div className="flex min-w-0 items-center gap-2">
           {session && (

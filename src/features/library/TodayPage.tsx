@@ -157,7 +157,7 @@ export function TodayPage() {
     localStorage.setItem('wen.notify', '1');
     setNotifyOn(true);
     try {
-      new Notification('闻 · 提醒已开启', { body: '每天 20:00 后若未达日目标，会提醒你一次。' });
+      new Notification('闻语 · 提醒已开启', { body: '每天 20:00 后若未达日目标，会提醒你一次。' });
     } catch {
       /* ignore */
     }

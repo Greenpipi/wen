@@ -37,8 +37,8 @@ export default defineConfig({
       registerType: 'autoUpdate',
       includeAssets: ['robots.txt'],
       manifest: {
-        name: '闻 · 私有写作工作台',
-        short_name: '闻',
+        name: '闻语 · 私有写作工作台',
+        short_name: '闻语',
         description: '端到端加密的长篇写作工作台',
         theme_color: '#f7f6f3',
         background_color: '#f7f6f3',

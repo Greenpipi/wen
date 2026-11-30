@@ -236,7 +236,7 @@ ${chapter.content || '<p></p>'}
     })
     .join('\n');
 
-  return `<!-- 由「闻」导出的 AO3 可粘贴 HTML：${escapeHtml(workTitle)} -->
+  return `<!-- 由「闻语」导出的 AO3 可粘贴 HTML：${escapeHtml(workTitle)} -->
 <div id="chapters">
 ${body}
 </div>`;
