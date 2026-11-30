@@ -22,6 +22,10 @@ export interface DecryptedProject {
 
 export interface DocMeta {
   status?: string;
+  /** 单个标签，值对应项目元数据配置里的 labels */
+  label?: string;
+  /** 自定义元数据字段，键对应项目配置里的 customFields[].id */
+  custom?: Record<string, string | number | boolean>;
   pov?: string;
   location?: string;
   characters?: string;

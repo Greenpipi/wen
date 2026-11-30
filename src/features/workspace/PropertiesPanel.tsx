@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { format } from 'date-fns';
-import { Lock, Wrench, Anchor, X } from 'lucide-react';
+import { Lock, Wrench, Anchor, X, Settings2 } from 'lucide-react';
 import { useWorkspace } from '@/features/workspace/WorkspaceContext';
 import { useAuth } from '@/features/auth/AuthContext';
 import { Select } from '@/components/ui/Select';
@@ -10,23 +10,17 @@ import { listAnnotationsForDocument, listCharacters, listForeshadows, listLocati
 import type { DocMeta } from '@/lib/db/repo';
 import { createDocument, loadDocument } from '@/lib/db/repo';
 import { InspirationsPanel } from '@/features/workspace/InspirationsPanel';
+import { MetadataSettingsDialog } from '@/features/workspace/MetadataSettingsDialog';
+import type { CustomFieldDef, MetadataOption } from '@/lib/db/metadata';
 
-const STATUS_OPTIONS: { value: string; label: string }[] = [
-  { value: '', label: '未设置' },
-  { value: 'idea', label: '构思中' },
-  { value: 'draft', label: '写作中' },
-  { value: 'revise', label: '修订中' },
-  { value: 'done', label: '已完成' },
-  { value: 'paused', label: '搁置' },
-];
+function optionColor(options: MetadataOption[], value: string | undefined, fallback: string): string {
+  return options.find((option) => option.value === value)?.color ?? fallback;
+}
 
-const STATUS_COLOR: Record<string, string> = {
-  idea: '#8a8378',
-  draft: '#5c7f9a',
-  revise: '#a07a4a',
-  done: '#5c9a78',
-  paused: '#a8a29a',
-};
+function optionLabel(options: MetadataOption[], value: string | undefined, fallback: string): string {
+  if (!value) return fallback;
+  return options.find((option) => option.value === value)?.label ?? value;
+}
 
 function Field({ label, children }: { label: string; children: React.ReactNode }) {
   return (
@@ -44,9 +38,10 @@ export function PropertiesPanel({
   mobileOpen?: boolean;
   onClose?: () => void;
 }) {
-  const { current, updateDraft, key, project, docs, selectDoc, reloadDocs, markSyncing } = useWorkspace();
+  const { current, updateDraft, key, project, docs, selectDoc, reloadDocs, markSyncing, metadataConfig } = useWorkspace();
   const { ownerId } = useAuth();
   const confirm = useConfirm();
+  const [metaSettingsOpen, setMetaSettingsOpen] = useState(false);
   const [patchCount, setPatchCount] = useState(0);
   const [foreshadowCount, setForeshadowCount] = useState(0);
   const [characters, setCharacters] = useState<DecryptedCharacter[]>([]);
@@ -157,7 +152,12 @@ export function PropertiesPanel({
     updateDraft({ meta: { ...meta, ...next } });
   }
 
-  const statusColor = STATUS_COLOR[meta.status ?? ''] ?? '#b3ada3';
+  function patchCustom(key: string, value: string | number | boolean) {
+    patch({ custom: { ...(meta.custom ?? {}), [key]: value } });
+  }
+
+  const statusColor = optionColor(metadataConfig.statuses, meta.status, '#b3ada3');
+  const labelColor = optionColor(metadataConfig.labels, meta.label, '#b3ada3');
 
   const body = (
     <>
@@ -167,6 +167,16 @@ export function PropertiesPanel({
           <span className="inline-flex items-center gap-1 text-[10px] text-faint">
             <Lock size={10} /> 已加密
           </span>
+          <Tooltip label="元数据设置">
+            <button
+              type="button"
+              className="rounded p-0.5 text-faint hover:bg-black/5"
+              onClick={() => setMetaSettingsOpen(true)}
+              aria-label="元数据设置"
+            >
+              <Settings2 size={13} />
+            </button>
+          </Tooltip>
           <Tooltip label="关闭属性">
             <button
               type="button"
@@ -187,9 +197,34 @@ export function PropertiesPanel({
             <Select
               className="min-w-0 flex-1"
               value={meta.status ?? ''}
-              options={STATUS_OPTIONS}
+              options={[
+                { value: '', label: '未设置' },
+                ...metadataConfig.statuses.map((option) => ({ value: option.value, label: option.label })),
+                ...(meta.status && !metadataConfig.statuses.some((option) => option.value === meta.status)
+                  ? [{ value: meta.status, label: meta.status }]
+                  : []),
+              ]}
               onChange={(value) => patch({ status: value })}
               ariaLabel="状态"
+            />
+          </div>
+        </Field>
+
+        <Field label="标签">
+          <div className="flex items-center gap-2">
+            <span className="h-2 w-2 shrink-0 rounded-full" style={{ background: labelColor }} />
+            <Select
+              className="min-w-0 flex-1"
+              value={meta.label ?? ''}
+              options={[
+                { value: '', label: '未设置' },
+                ...metadataConfig.labels.map((option) => ({ value: option.value, label: option.label })),
+                ...(meta.label && !metadataConfig.labels.some((option) => option.value === meta.label)
+                  ? [{ value: meta.label, label: optionLabel(metadataConfig.labels, meta.label, meta.label) }]
+                  : []),
+              ]}
+              onChange={(value) => patch({ label: value })}
+              ariaLabel="标签"
             />
           </div>
         </Field>
@@ -203,10 +238,10 @@ export function PropertiesPanel({
           />
         </Field>
 
-        <Field label="标签">
+        <Field label="关键字">
           <input
             className="input h-8 py-0 text-[12px]"
-            placeholder="逗号分隔，如：转折, 雨夜"
+            placeholder="逗号分隔，可多个，如：伏笔, 雨夜"
             value={(meta.tags ?? []).join(', ')}
             onChange={(event) =>
               patch({
@@ -227,6 +262,20 @@ export function PropertiesPanel({
             onChange={(event) => patch({ synopsis: event.target.value })}
           />
         </Field>
+
+        {metadataConfig.customFields.length > 0 && (
+          <div className="mt-5 border-t border-line pt-4">
+            <div className="field-label">自定义元数据</div>
+            {metadataConfig.customFields.map((field) => (
+              <CustomField
+                key={field.id}
+                field={field}
+                value={(meta.custom ?? {})[field.id]}
+                onChange={(value) => patchCustom(field.id, value)}
+              />
+            ))}
+          </div>
+        )}
 
         <div className="mt-5 border-t border-line pt-4">
           <div className="field-label">场景卡</div>
@@ -424,6 +473,74 @@ export function PropertiesPanel({
           </aside>
         </div>
       )}
+      <MetadataSettingsDialog open={metaSettingsOpen} onClose={() => setMetaSettingsOpen(false)} />
     </>
+  );
+}
+
+function CustomField({
+  field,
+  value,
+  onChange,
+}: {
+  field: CustomFieldDef;
+  value: string | number | boolean | undefined;
+  onChange: (value: string | number | boolean) => void;
+}) {
+  const textValue = typeof value === 'string' || typeof value === 'number' ? String(value) : '';
+  return (
+    <Field label={field.name}>
+      {field.type === 'text' && (
+        <input
+          className="input h-8 py-0 text-[12px]"
+          value={textValue}
+          onChange={(event) => onChange(event.target.value)}
+        />
+      )}
+      {field.type === 'number' && (
+        <input
+          type="number"
+          className="input h-8 py-0 text-[12px]"
+          value={textValue}
+          onChange={(event) => onChange(event.target.value === '' ? '' : Number(event.target.value))}
+        />
+      )}
+      {field.type === 'date' && (
+        <input
+          type="date"
+          className="input h-8 py-0 text-[12px]"
+          value={textValue}
+          onChange={(event) => onChange(event.target.value)}
+        />
+      )}
+      {field.type === 'select' && (
+        <select
+          className="input h-8 py-0 text-[12px]"
+          value={textValue}
+          onChange={(event) => onChange(event.target.value)}
+        >
+          <option value="">未设置</option>
+          {(field.options ?? []).map((option) => (
+            <option key={option} value={option}>
+              {option}
+            </option>
+          ))}
+          {textValue && !(field.options ?? []).includes(textValue) && <option value={textValue}>{textValue}</option>}
+        </select>
+      )}
+      {field.type === 'checkbox' && (
+        <button
+          type="button"
+          className={
+            value === true
+              ? 'rounded-full border border-transparent bg-ink px-2.5 py-1 text-[11px] text-white'
+              : 'rounded-full border border-line px-2.5 py-1 text-[11px] text-muted'
+          }
+          onClick={() => onChange(value !== true)}
+        >
+          {value === true ? '是' : '否'}
+        </button>
+      )}
+    </Field>
   );
 }
