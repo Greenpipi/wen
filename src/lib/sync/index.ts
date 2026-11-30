@@ -115,7 +115,6 @@ function foreshadowPayload(row: LocalForeshadow) {
     description_ct: row.description_ct,
     status: row.status,
     importance: row.importance,
-    planted_document_id: row.planted_document_id,
     planned_payoff_document_id: row.planned_payoff_document_id,
     notes_ct: row.notes_ct,
     created_at: row.created_at,
