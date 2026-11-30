@@ -443,17 +443,16 @@ export function EditorPane() {
       </div>
       )}
 
-      <div className="sticky bottom-0 z-20 flex items-center justify-between border-t border-line bg-surface px-4 py-1.5 text-[11px] text-faint md:px-8">
-        <span className="inline-flex items-center gap-2">
-          <span>{current.wordCount.toLocaleString('zh-CN')} 字</span>
+      <div className="sticky bottom-0 z-20 flex items-center border-t border-line bg-surface px-4 py-1.5 text-[11px] text-faint md:px-8">
+        <span className="min-w-0 flex-1 truncate">
           {selectionWords > 0 && (
-            <>
-              <span className="text-line">·</span>
-              <span className="text-brand">选中 {selectionWords.toLocaleString('zh-CN')} 字</span>
-            </>
+            <span className="text-brand">选中 {selectionWords.toLocaleString('zh-CN')} 字</span>
           )}
         </span>
-        <SaveBadge />
+        <span className="shrink-0 px-2">{current.wordCount.toLocaleString('zh-CN')} 字</span>
+        <span className="flex flex-1 justify-end">
+          <SaveBadge />
+        </span>
       </div>
 
       {suggest && suggestItems.length > 0 && (

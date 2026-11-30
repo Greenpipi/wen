@@ -166,9 +166,32 @@ function planPayload(row: LocalWritingPlan) {
   };
 }
 
+/** 写作日志本地用「owner:project:date」当主键，云端是 uuid，这里做稳定映射。 */
+function stableUuid(input: string): string {
+  let h1 = 1779033703;
+  let h2 = 3144134277;
+  let h3 = 1013904242;
+  let h4 = 2773480762;
+  for (let i = 0; i < input.length; i += 1) {
+    const k = input.charCodeAt(i);
+    h1 = h2 ^ Math.imul(h1 ^ k, 597399067);
+    h2 = h3 ^ Math.imul(h2 ^ k, 2869860233);
+    h3 = h4 ^ Math.imul(h3 ^ k, 951274213);
+    h4 = h1 ^ Math.imul(h4 ^ k, 2716044179);
+  }
+  h1 = Math.imul(h3 ^ (h1 >>> 18), 597399067);
+  h2 = Math.imul(h4 ^ (h2 >>> 22), 2869860233);
+  h3 = Math.imul(h1 ^ (h3 >>> 17), 951274213);
+  h4 = Math.imul(h2 ^ (h4 >>> 19), 2716044179);
+  const hex = [h1 ^ h2 ^ h3 ^ h4, h2 ^ h1, h3 ^ h1, h4 ^ h1]
+    .map((n) => (n >>> 0).toString(16).padStart(8, '0'))
+    .join('');
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20, 32)}`;
+}
+
 function logPayload(row: LocalWritingLog) {
   const { owner_id, dirty: _dirty, ...rest } = row;
-  return { ...rest, user_id: owner_id, source: 'editor' };
+  return { ...rest, id: stableUuid(row.id), user_id: owner_id, source: 'editor' };
 }
 
 function relationshipPayload(row: LocalRelationship) {
@@ -355,7 +378,11 @@ export async function pullProjectLibrary(ownerId: string, projectId: string): Pr
   if (logs) {
     changed += await mergeTable(
       'writingLogs',
-      logs.map((row) => ({ ...row, owner_id: row.user_id })),
+      logs.map((row) => ({
+        ...row,
+        id: `${row.user_id}:${row.project_id}:${row.log_date}`,
+        owner_id: row.user_id,
+      })),
     );
   }
 
