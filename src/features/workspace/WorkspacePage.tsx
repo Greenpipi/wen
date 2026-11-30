@@ -60,7 +60,7 @@ function WorkspaceShell({ section }: { section?: string }) {
         )}
       </div>
       {!focus && (
-        <Collapse open={!chromeHidden} className="shrink-0 md:hidden">
+        <Collapse open={!chromeHidden} className="shrink-0 md:hidden" direction="down">
           <MobileNav section={section} onOpenSidebar={() => setSidebarOpen(true)} />
         </Collapse>
       )}
