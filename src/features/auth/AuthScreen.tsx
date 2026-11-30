@@ -1,12 +1,12 @@
 import { useState, type FormEvent } from 'react';
-import { ArrowRight, CloudOff, Loader2, ShieldCheck } from 'lucide-react';
+import { ArrowRight, Loader2, ShieldCheck } from 'lucide-react';
 import { BrandMark } from '@/components/Brand';
 import { useAuth } from '@/features/auth/AuthContext';
 
 type Mode = 'signin' | 'signup';
 
 export function AuthScreen() {
-  const { signIn, signUp, enterLocalMode } = useAuth();
+  const { signIn, signUp } = useAuth();
   const [mode, setMode] = useState<Mode>('signin');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -58,7 +58,7 @@ export function AuthScreen() {
               <ShieldCheck size={12} /> AES-GCM
             </span>
             <span className="chip">
-              <CloudOff size={12} /> 本地优先
+              <ShieldCheck size={12} /> 云端加密同步
             </span>
           </div>
         </div>
@@ -141,20 +141,6 @@ export function AuthScreen() {
               {mode === 'signin' ? '创建一个' : '去登录'}
             </button>
           </div>
-
-          <div className="my-7 flex items-center gap-3 text-[11px] text-faint">
-            <span className="h-px flex-1 bg-line" />
-            或
-            <span className="h-px flex-1 bg-line" />
-          </div>
-
-          <button type="button" onClick={enterLocalMode} className="btn w-full py-2.5">
-            <CloudOff size={15} />
-            先在本机试用（不同步）
-          </button>
-          <p className="mt-2.5 text-center text-[11px] leading-5 text-faint">
-            本地试用仍会加密，数据只存在此浏览器。之后可从侧栏菜单登录并同步。
-          </p>
         </div>
       </main>
     </div>

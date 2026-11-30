@@ -12,19 +12,17 @@ interface AuthContextValue {
   signIn: (email: string, password: string) => Promise<void>;
   signUp: (email: string, password: string) => Promise<void>;
   signOut: () => Promise<void>;
-  enterLocalMode: () => void;
   leaveLocalMode: () => void;
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null);
 
-const LOCAL_FLAG = 'wen.local-trial';
-
 export function AuthProvider({ children }: { children: ReactNode }) {
   const supabase = getSupabase();
   const [session, setSession] = useState<Session | null>(null);
   const [loading, setLoading] = useState(Boolean(supabase));
-  const [localMode, setLocalMode] = useState(() => !cloudEnabled || localStorage.getItem(LOCAL_FLAG) === '1');
+  // 配置了云端就强制登录，不再提供本地试用；未配置云端的自部署仍可本地使用
+  const [localMode, setLocalMode] = useState(!cloudEnabled);
 
   useEffect(() => {
     if (!supabase) {
@@ -69,14 +67,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setSession(null);
   }, [supabase]);
 
-  const enterLocalMode = useCallback(() => {
-    localStorage.setItem(LOCAL_FLAG, '1');
-    setLocalMode(true);
-  }, []);
-
   const leaveLocalMode = useCallback(() => {
-    localStorage.removeItem(LOCAL_FLAG);
-    setLocalMode(!cloudEnabled ? true : false);
+    setLocalMode(!cloudEnabled);
   }, []);
 
   const ownerId = session?.user.id ?? 'local';
@@ -91,10 +83,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       signIn,
       signUp,
       signOut,
-      enterLocalMode,
       leaveLocalMode,
     }),
-    [loading, session, localMode, ownerId, signIn, signUp, signOut, enterLocalMode, leaveLocalMode],
+    [loading, session, localMode, ownerId, signIn, signUp, signOut, leaveLocalMode],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
