@@ -360,14 +360,16 @@ export function CorkboardPage() {
                 event.target.value = '';
               }}
             />
-            <button
-              type="button"
-              className="btn px-2"
-              title="元数据设置"
-              onClick={() => setMetaSettingsOpen(true)}
-            >
-              <Settings2 size={14} />
-            </button>
+            <Tooltip label="元数据设置">
+              <button
+                type="button"
+                className="btn px-2"
+                aria-label="元数据设置"
+                onClick={() => setMetaSettingsOpen(true)}
+              >
+                <Settings2 size={14} />
+              </button>
+            </Tooltip>
             <button className="btn" onClick={() => void addDoc(containerId === 'root' ? null : containerId, newType)}>
               <Plus size={14} /> 新建{newType === 'scene' ? '场景' : '章节'}
             </button>
@@ -377,41 +379,42 @@ export function CorkboardPage() {
 
       <div className="flex flex-wrap items-center gap-2 border-b border-line bg-surface px-5 py-2 text-[11px] text-faint">
         <span>筛选</span>
-        <select
-          className="h-7 max-w-[150px] rounded border border-line bg-surface px-1.5 text-[11px] text-ink outline-none"
+        <Select
+          size="sm"
+          className="w-[128px]"
           value={filterLabel}
-          onChange={(event) => setFilterLabel(event.target.value)}
-        >
-          <option value="">全部标签</option>
-          {metadataConfig.labels.map((option) => (
-            <option key={option.value} value={option.value}>
-              {option.label}
-            </option>
-          ))}
-        </select>
-        <select
-          className="h-7 max-w-[150px] rounded border border-line bg-surface px-1.5 text-[11px] text-ink outline-none"
+          options={[
+            { value: '', label: '全部标签' },
+            ...metadataConfig.labels.map((option) => ({ value: option.value, label: option.label })),
+          ]}
+          onChange={setFilterLabel}
+          ariaLabel="筛选标签"
+        />
+        <Select
+          size="sm"
+          className="w-[128px]"
           value={filterStatus}
-          onChange={(event) => setFilterStatus(event.target.value)}
-        >
-          <option value="">全部状态</option>
-          {metadataConfig.statuses.map((option) => (
-            <option key={option.value} value={option.value}>
-              {option.label}
-            </option>
-          ))}
-        </select>
+          options={[
+            { value: '', label: '全部状态' },
+            ...metadataConfig.statuses.map((option) => ({ value: option.value, label: option.label })),
+          ]}
+          onChange={setFilterStatus}
+          ariaLabel="筛选状态"
+        />
         <span className="ml-2">排序</span>
-        <select
-          className="h-7 max-w-[150px] rounded border border-line bg-surface px-1.5 text-[11px] text-ink outline-none"
+        <Select
+          size="sm"
+          className="w-[128px]"
           value={sortMode}
-          onChange={(event) => setSortMode(event.target.value as SortMode)}
-        >
-          <option value="manual">手动顺序</option>
-          <option value="label">按标签</option>
-          <option value="status">按状态</option>
-          <option value="storyTime">按故事时间</option>
-        </select>
+          options={[
+            { value: 'manual', label: '手动顺序' },
+            { value: 'label', label: '按标签' },
+            { value: 'status', label: '按状态' },
+            { value: 'storyTime', label: '按故事时间' },
+          ]}
+          onChange={(value) => setSortMode(value as SortMode)}
+          ariaLabel="排序方式"
+        />
         {(filterLabel || filterStatus || sortMode !== 'manual') && (
           <button
             type="button"

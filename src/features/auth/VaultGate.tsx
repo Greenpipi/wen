@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import { Check, Copy, KeyRound, Loader2, LockKeyhole, ShieldAlert } from 'lucide-react';
 import { BrandMark } from '@/components/Brand';
+import { Checkbox } from '@/components/ui/Checkbox';
 import { useVault } from '@/features/auth/VaultContext';
 import { useAuth } from '@/features/auth/AuthContext';
 
@@ -98,17 +99,13 @@ export function VaultSetup() {
           )}
         </div>
 
-        <label className="flex cursor-pointer items-start gap-2.5 rounded-md border border-line bg-white px-3 py-2.5 text-[12px] leading-5 text-muted">
-          <input
-            type="checkbox"
-            className="mt-0.5 accent-[#6c5ce7]"
-            checked={ack}
-            onChange={(e) => setAck(e.target.checked)}
-          />
-          <span>
-            我明白：忘记口令且丢失恢复码后，稿件将永久无法解密，没有任何找回途径。
-          </span>
-        </label>
+        <Checkbox
+          checked={ack}
+          onChange={setAck}
+          className="rounded-md border border-line bg-white px-3 py-2.5"
+        >
+          我明白：忘记口令且丢失恢复码后，稿件将永久无法解密，没有任何找回途径。
+        </Checkbox>
 
         <p className="text-[12px] leading-5 text-muted">
           解锁后会在这台设备记住密钥，下次打开无需再次输入口令；换设备或主动锁定后需要重新输入。
@@ -242,15 +239,9 @@ export function RecoveryCodeScreen() {
         </button>
       </div>
 
-      <label className="mt-5 flex cursor-pointer items-start gap-2.5 text-[12px] leading-5 text-muted">
-        <input
-          type="checkbox"
-          className="mt-0.5 accent-[#6c5ce7]"
-          checked={confirmed}
-          onChange={(e) => setConfirmed(e.target.checked)}
-        />
+      <Checkbox checked={confirmed} onChange={setConfirmed} className="mt-5">
         我已妥善保存恢复码，明白丢失后无法恢复。
-      </label>
+      </Checkbox>
 
       <button
         type="button"

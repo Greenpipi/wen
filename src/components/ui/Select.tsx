@@ -19,6 +19,7 @@ export function Select({
   className,
   ariaLabel,
   disabled = false,
+  zIndex = 70,
 }: {
   value: string;
   options: SelectOption[];
@@ -30,6 +31,7 @@ export function Select({
   className?: string;
   ariaLabel?: string;
   disabled?: boolean;
+  zIndex?: number;
 }) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
@@ -125,6 +127,7 @@ export function Select({
         open={open}
         onClose={() => setOpen(false)}
         minWidth={180}
+        zIndex={zIndex}
         className="p-1"
       >
         {searchable && (

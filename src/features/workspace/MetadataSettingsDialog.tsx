@@ -1,6 +1,10 @@
 import { useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { Plus, Trash2, X } from 'lucide-react';
 import { useWorkspace } from '@/features/workspace/WorkspaceContext';
+import { Select } from '@/components/ui/Select';
+import { ColorField } from '@/components/ui/ColorField';
+import { Tooltip } from '@/components/ui/Tooltip';
 import { uuid } from '@/lib/crypto';
 import {
   cloneConfig,
@@ -87,7 +91,7 @@ export function MetadataSettingsDialog({
     }
   }
 
-  return (
+  return createPortal(
     <div className="fixed inset-0 z-[85] flex items-center justify-center bg-black/40 p-4" onClick={onClose}>
       <div
         className="flex max-h-[86vh] w-full max-w-[560px] flex-col rounded-xl border border-line bg-surface shadow-xl"
@@ -98,9 +102,16 @@ export function MetadataSettingsDialog({
             <div className="text-[13px] font-medium text-ink">元数据设置</div>
             <div className="mt-0.5 text-[11px] text-faint">为本作品定义标签、状态与自定义字段</div>
           </div>
-          <button type="button" className="rounded p-0.5 text-faint hover:bg-black/5" onClick={onClose}>
-            <X size={15} />
-          </button>
+          <Tooltip label="关闭">
+            <button
+              type="button"
+              className="rounded p-0.5 text-faint hover:bg-black/5"
+              onClick={onClose}
+              aria-label="关闭"
+            >
+              <X size={15} />
+            </button>
+          </Tooltip>
         </div>
 
         <div className="min-h-0 flex-1 overflow-y-auto px-4 py-4">
@@ -150,25 +161,27 @@ export function MetadataSettingsDialog({
                       value={field.name}
                       onChange={(event) => updateField(index, { name: event.target.value })}
                     />
-                    <select
-                      className="input h-8 w-[92px] shrink-0 py-0 text-[12px]"
+                    <Select
+                      className="w-[92px] shrink-0"
                       value={field.type}
-                      onChange={(event) => updateField(index, { type: event.target.value as CustomFieldType })}
-                    >
-                      {(Object.keys(FIELD_TYPE_LABEL) as CustomFieldType[]).map((type) => (
-                        <option key={type} value={type}>
-                          {FIELD_TYPE_LABEL[type]}
-                        </option>
-                      ))}
-                    </select>
-                    <button
-                      type="button"
-                      className="shrink-0 rounded p-1 text-faint hover:bg-black/5 hover:text-danger"
-                      title="删除字段"
-                      onClick={() => removeField(index)}
-                    >
-                      <Trash2 size={13} />
-                    </button>
+                      options={(Object.keys(FIELD_TYPE_LABEL) as CustomFieldType[]).map((type) => ({
+                        value: type,
+                        label: FIELD_TYPE_LABEL[type],
+                      }))}
+                      onChange={(value) => updateField(index, { type: value as CustomFieldType })}
+                      ariaLabel="字段类型"
+                      zIndex={90}
+                    />
+                    <Tooltip label="删除字段">
+                      <button
+                        type="button"
+                        className="shrink-0 rounded p-1 text-faint hover:bg-black/5 hover:text-danger"
+                        aria-label="删除字段"
+                        onClick={() => removeField(index)}
+                      >
+                        <Trash2 size={13} />
+                      </button>
+                    </Tooltip>
                   </div>
                   {field.type === 'select' && (
                     <input
@@ -200,7 +213,8 @@ export function MetadataSettingsDialog({
           </button>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }
 
@@ -240,12 +254,10 @@ function OptionSection({
         )}
         {items.map((item, index) => (
           <div key={`${group}-${item.value}-${index}`} className="flex items-center gap-2">
-            <input
-              type="color"
-              className="h-7 w-7 shrink-0 cursor-pointer rounded border border-line bg-white p-0.5"
+            <ColorField
               value={item.color}
-              onChange={(event) => onChange(index, { color: event.target.value })}
-              title="颜色"
+              onChange={(color) => onChange(index, { color })}
+              label={`${title}颜色`}
             />
             <input
               className="input h-8 min-w-0 flex-1 py-0 text-[12px]"
@@ -253,14 +265,16 @@ function OptionSection({
               value={item.label}
               onChange={(event) => onChange(index, { label: event.target.value })}
             />
-            <button
-              type="button"
-              className="shrink-0 rounded p-1 text-faint hover:bg-black/5 hover:text-danger"
-              title={`删除${title}`}
-              onClick={() => onRemove(index)}
-            >
-              <Trash2 size={13} />
-            </button>
+            <Tooltip label={`删除${title}`}>
+              <button
+                type="button"
+                className="shrink-0 rounded p-1 text-faint hover:bg-black/5 hover:text-danger"
+                aria-label={`删除${title}`}
+                onClick={() => onRemove(index)}
+              >
+                <Trash2 size={13} />
+              </button>
+            </Tooltip>
           </div>
         ))}
       </div>

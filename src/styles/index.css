@@ -146,6 +146,16 @@ button {
     border-color: #b9b1f0;
     box-shadow: 0 0 0 3px rgba(108, 92, 231, 0.12);
   }
+  /* 数字输入统一成文本外观，去掉浏览器自带步进按钮 */
+  input[type='number']::-webkit-outer-spin-button,
+  input[type='number']::-webkit-inner-spin-button {
+    -webkit-appearance: none;
+    margin: 0;
+  }
+  input[type='number'] {
+    -moz-appearance: textfield;
+    appearance: textfield;
+  }
   .field-label {
     @apply mb-1.5 block text-[11px] font-medium uppercase tracking-wider text-faint;
   }
@@ -288,7 +298,7 @@ button {
 /* ---------- 图标提示 ---------- */
 .wen-tip {
   position: fixed;
-  z-index: 75;
+  z-index: 95;
   max-width: min(300px, calc(100vw - 16px));
   padding: 4px 8px;
   border-radius: 8px;

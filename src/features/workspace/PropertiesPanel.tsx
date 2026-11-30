@@ -4,6 +4,7 @@ import { Lock, Wrench, Anchor, X, Settings2 } from 'lucide-react';
 import { useWorkspace } from '@/features/workspace/WorkspaceContext';
 import { useAuth } from '@/features/auth/AuthContext';
 import { Select } from '@/components/ui/Select';
+import { DateField } from '@/components/ui/DateField';
 import { Tooltip } from '@/components/ui/Tooltip';
 import { useConfirm } from '@/components/ui/ConfirmProvider';
 import { listAnnotationsForDocument, listCharacters, listForeshadows, listLocations, type DecryptedCharacter, type DecryptedLocation } from '@/lib/db/library';
@@ -506,27 +507,25 @@ function CustomField({
         />
       )}
       {field.type === 'date' && (
-        <input
-          type="date"
-          className="input h-8 py-0 text-[12px]"
+        <DateField
           value={textValue}
-          onChange={(event) => onChange(event.target.value)}
+          onChange={(value) => onChange(value)}
+          placeholder="选择日期"
         />
       )}
       {field.type === 'select' && (
-        <select
-          className="input h-8 py-0 text-[12px]"
+        <Select
           value={textValue}
-          onChange={(event) => onChange(event.target.value)}
-        >
-          <option value="">未设置</option>
-          {(field.options ?? []).map((option) => (
-            <option key={option} value={option}>
-              {option}
-            </option>
-          ))}
-          {textValue && !(field.options ?? []).includes(textValue) && <option value={textValue}>{textValue}</option>}
-        </select>
+          options={[
+            { value: '', label: '未设置' },
+            ...(field.options ?? []).map((option) => ({ value: option, label: option })),
+            ...(textValue && !(field.options ?? []).includes(textValue)
+              ? [{ value: textValue, label: textValue }]
+              : []),
+          ]}
+          onChange={(value) => onChange(value)}
+          ariaLabel={field.name}
+        />
       )}
       {field.type === 'checkbox' && (
         <button

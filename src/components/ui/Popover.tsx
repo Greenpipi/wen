@@ -14,6 +14,7 @@ export function FloatingPanel({
   width,
   minWidth = 0,
   align = 'start',
+  zIndex = 70,
   className,
 }: {
   anchorRef: RefObject<HTMLElement>;
@@ -23,6 +24,7 @@ export function FloatingPanel({
   width?: number;
   minWidth?: number;
   align?: 'start' | 'end';
+  zIndex?: number;
   className?: string;
 }) {
   const panelRef = useRef<HTMLDivElement | null>(null);
@@ -101,7 +103,7 @@ export function FloatingPanel({
   return createPortal(
     <div
       ref={panelRef}
-      style={{ position: 'fixed', ...style }}
+      style={{ position: 'fixed', zIndex, ...style }}
       // z-index 与全局层级表保持一致：属性抽屉 55 / 浮层 70 / 对话框 80 / toast 90
       className={clsx(
         'z-[70] overflow-y-auto rounded-lg border border-line bg-surface shadow-[0_16px_40px_rgba(30,25,20,0.2)]',
