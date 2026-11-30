@@ -24,6 +24,7 @@ export function SaveBadge() {
     saved: { text: '已保存', color: '#5c9a78' },
     syncing: { text: '同步中…', color: '#c2a45a' },
     synced: { text: '已同步', color: '#5c9a78' },
+    syncError: { text: '同步失败（本地已保存）', color: '#c4553f' },
     error: { text: '保存失败', color: '#c4553f' },
   } as const;
   const item = map[saveState];

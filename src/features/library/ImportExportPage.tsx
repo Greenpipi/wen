@@ -52,7 +52,7 @@ function safeName(title: string): string {
 
 export function ImportExportPage() {
   const { project, docs, key, reloadDocs, markSyncing, ensureDocsTitles } = useWorkspace();
-  const { ownerId } = useAuth();
+  const { ownerId, session } = useAuth();
   const confirm = useConfirm();
   const [preview, setPreview] = useState<ImportedChapter[]>([]);
   const [sourceName, setSourceName] = useState('');
@@ -301,12 +301,14 @@ export function ImportExportPage() {
     setSyncing(true);
     setSyncMessage(null);
     try {
-      await pullProjects(ownerId);
-      await pullProjectDocuments(ownerId, project.id);
-      await pullProjectLibrary(ownerId, project.id);
+      const pulledProjects = await pullProjects(ownerId);
+      const pulledDocs = await pullProjectDocuments(ownerId, project.id);
+      const pulledLibrary = await pullProjectLibrary(ownerId, project.id);
       const pushed = await pushDirty(ownerId);
       await reloadDocs();
-      setSyncMessage(`同步完成：拉取已合并，推送 ${pushed} 条本地变更。`);
+      setSyncMessage(
+        `同步完成：拉取 ${pulledProjects} 个作品、${pulledDocs} 篇文档、${pulledLibrary} 条资料，推送 ${pushed} 条本地变更。`,
+      );
     } catch (err) {
       setSyncMessage(`同步失败：${err instanceof Error ? err.message : '未知错误'}`);
     } finally {
@@ -328,6 +330,9 @@ export function ImportExportPage() {
               <h2 className="text-[13px] font-medium text-ink">云同步</h2>
               <p className="mt-1 text-[11px] leading-5 text-faint">
                 立即拉取云端密文并推送本地未同步的修改。换设备后打开同一作品会自动拉取，这里可手动触发一次。
+              </p>
+              <p className="mt-1 text-[11px] text-muted">
+                当前账号：{session?.user.email ?? '未登录（仅本地，数据不会上传）'}
               </p>
             </div>
             <button className="btn h-8 shrink-0 px-3 text-[12px]" disabled={syncing} onClick={() => void runSync()}>

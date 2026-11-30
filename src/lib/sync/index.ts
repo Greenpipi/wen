@@ -525,14 +525,18 @@ export async function pushDirty(ownerId: string): Promise<number> {
 
 let pushTimer: number | null = null;
 
-export function schedulePush(ownerId: string, onDone?: () => void): void {
+export function schedulePush(
+  ownerId: string,
+  onDone?: () => void,
+  onError?: (error: Error) => void,
+): void {
   if (pushTimer) window.clearTimeout(pushTimer);
   pushTimer = window.setTimeout(async () => {
     try {
       await pushDirty(ownerId);
       onDone?.();
-    } catch {
-      onDone?.();
+    } catch (error) {
+      onError?.(error instanceof Error ? error : new Error(String(error)));
     }
   }, 900);
 }

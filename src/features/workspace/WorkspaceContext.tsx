@@ -40,7 +40,7 @@ import { preserveRemoteConflicts, type ConflictResult } from '@/lib/sync/conflic
 import { useAuth } from '@/features/auth/AuthContext';
 import { useVault } from '@/features/auth/VaultContext';
 
-type SaveState = 'local' | 'saving' | 'saved' | 'syncing' | 'synced' | 'error';
+type SaveState = 'local' | 'saving' | 'saved' | 'syncing' | 'synced' | 'syncError' | 'error';
 
 interface WorkspaceValue {
   project: DecryptedProject | null;
@@ -198,7 +198,11 @@ export function WorkspaceProvider({
             // 冲突检测失败不阻断正常保存
           }
         }
-        schedulePush(ownerId, () => setSaveState('synced'));
+        schedulePush(
+          ownerId,
+          () => setSaveState('synced'),
+          () => setSaveState('syncError'),
+        );
       } else {
         setSaveState('saved');
       }
@@ -590,7 +594,11 @@ export function WorkspaceProvider({
       setDocRevision((prev) => prev + 1);
       if (hasCloud) {
         setSaveState('syncing');
-        schedulePush(ownerId, () => setSaveState('synced'));
+        schedulePush(
+          ownerId,
+          () => setSaveState('synced'),
+          () => setSaveState('syncError'),
+        );
       } else {
         setSaveState('saved');
       }
