@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { ChevronLeft, ChevronRight, FileText, List, Minus, Square, Volume2, X } from 'lucide-react';
+import { ChevronLeft, ChevronRight, FileText, List, Minus, X } from 'lucide-react';
 import clsx from 'clsx';
 import { useWorkspace } from '@/features/workspace/WorkspaceContext';
 import { useImmersiveChrome } from '@/features/workspace/ImmersiveChrome';
@@ -50,11 +50,9 @@ export function ReadingPage() {
   const [html, setHtml] = useState('');
   const [loading, setLoading] = useState(false);
   const [tocOpen, setTocOpen] = useState(false);
-  const [speaking, setSpeaking] = useState(false);
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const restoringScrollRef = useRef(false);
   const selectedRef = useRef<string | null>(null);
-  const speechSupported = typeof window !== 'undefined' && 'speechSynthesis' in window;
 
   const units = useMemo(() => buildUnits(docs, focusDocId), [docs, focusDocId]);
   const unitsRef = useRef(units);
@@ -147,39 +145,7 @@ export function ReadingPage() {
     };
   }, [loading, selectedId, html]);
 
-  function stopSpeech() {
-    if (!speechSupported) return;
-    window.speechSynthesis.cancel();
-    setSpeaking(false);
-  }
-
-  function toggleSpeech() {
-    if (!speechSupported) return;
-    if (speaking) {
-      stopSpeech();
-      return;
-    }
-    const doc = new DOMParser().parseFromString(html || '', 'text/html');
-    const text = (doc.body.textContent ?? '').replace(/\s+/g, ' ').trim();
-    if (!text) return;
-    const utterance = new SpeechSynthesisUtterance(text);
-    utterance.lang = 'zh-CN';
-    utterance.rate = 1;
-    utterance.onend = () => setSpeaking(false);
-    utterance.onerror = () => setSpeaking(false);
-    window.speechSynthesis.cancel();
-    window.speechSynthesis.speak(utterance);
-    setSpeaking(true);
-  }
-
-  useEffect(() => {
-    return () => {
-      if (speechSupported) window.speechSynthesis.cancel();
-    };
-  }, [speechSupported]);
-
   function openUnit(id: string) {
-    stopSpeech();
     // 切换期间内容变短可能触发滚动钳制，先暂停记录，等恢复完成再继续
     restoringScrollRef.current = true;
     setSelectedId(id);
@@ -235,12 +201,6 @@ export function ReadingPage() {
         subtitle={project?.title}
         actions={
           <>
-            {speechSupported && (
-              <button type="button" className="btn text-[12px]" onClick={toggleSpeech} disabled={loading}>
-                {speaking ? <Square size={12} /> : <Volume2 size={14} />}
-                {speaking ? '停止朗读' : '朗读'}
-              </button>
-            )}
             <button type="button" className="btn text-[12px] lg:hidden" onClick={() => setTocOpen((open) => !open)}>
               <List size={14} /> 目录
             </button>
