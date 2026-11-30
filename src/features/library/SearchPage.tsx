@@ -1,15 +1,18 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Anchor, FileText, Lightbulb, MapPin, Search, UserRound } from 'lucide-react';
+import { Anchor, FileText, Lightbulb, MapPin, Replace, Search, UserRound } from 'lucide-react';
 import { useWorkspace } from '@/features/workspace/WorkspaceContext';
 import { useAuth } from '@/features/auth/AuthContext';
 import { useVault } from '@/features/auth/VaultContext';
+import { useConfirm } from '@/components/ui/ConfirmProvider';
 import {
   decryptDocumentTitles,
   listDocumentRows,
   listProjects,
   loadDocument,
+  saveDocumentContent,
 } from '@/lib/db/repo';
+import { replaceHtmlText, replaceMetaText, replacePlainText } from '@/lib/text/replace';
 import {
   listCharacters,
   listForeshadows,
@@ -64,11 +67,17 @@ function Highlight({ text, query }: { text: string; query: string }) {
 }
 
 export function SearchPage() {
-  const { project, docs, key, ideasCryptoKey, selectDoc, metadataConfig } = useWorkspace();
+  const { project, docs, key, ideasCryptoKey, selectDoc, metadataConfig, reloadDocs, markSyncing, renameDoc } =
+    useWorkspace();
   const { ownerId } = useAuth();
   const { mk, getProjectKey } = useVault();
+  const confirm = useConfirm();
   const navigate = useNavigate();
   const [query, setQuery] = useState('');
+  const [replacement, setReplacement] = useState('');
+  const [replacing, setReplacing] = useState(false);
+  const [replaceNotice, setReplaceNotice] = useState<string | null>(null);
+  const [refreshTick, setRefreshTick] = useState(0);
   const [docHits, setDocHits] = useState<DocHit[]>([]);
   const [crossGroups, setCrossGroups] = useState<CrossGroup[]>([]);
   const [crossBusy, setCrossBusy] = useState(false);
@@ -146,7 +155,7 @@ export function SearchPage() {
       active = false;
       window.clearTimeout(timer);
     };
-  }, [query, docs, key, metadataConfig]);
+  }, [query, docs, key, metadataConfig, refreshTick]);
 
   // 跨作品检索：逐个作品解密标题与正文，在本机完成匹配
   useEffect(() => {
@@ -221,6 +230,50 @@ export function SearchPage() {
 
   const crossTotal = crossGroups.reduce((sum, group) => sum + group.hits.length, 0);
   const total = docHits.length + charHits.length + locHits.length + fsHits.length + ideaHits.length + crossTotal;
+  const canReplace = Boolean(q) && docHits.length > 0 && !replacing;
+
+  const handleReplaceAll = async () => {
+    if (!key || !q || !canReplace) return;
+    const ok = await confirm({
+      title: '全部替换',
+      description: `将本作品文档中的「${q}」全部替换为「${replacement || '空'}」。范围包括正文、标题以及描述、标签等元数据，替换后可在版本历史中恢复。`,
+      confirmLabel: '全部替换',
+    });
+    if (!ok) return;
+    setReplacing(true);
+    setReplaceNotice(null);
+    let totalCount = 0;
+    let changedDocs = 0;
+    try {
+      for (const doc of docs) {
+        const loaded = await loadDocument(key, doc.id);
+        if (!loaded) continue;
+        const content = replaceHtmlText(loaded.content, q, replacement);
+        const meta = replaceMetaText(loaded.meta, q, replacement);
+        const title = replacePlainText(loaded.title, q, replacement);
+        const titleCount = title.count > 0 && title.text.trim() && title.text !== loaded.title ? title.count : 0;
+        if (content.count === 0 && meta.count === 0 && titleCount === 0) continue;
+        if (titleCount > 0) await renameDoc(doc.id, title.text);
+        if (content.count > 0 || meta.count > 0) {
+          await saveDocumentContent(key, { id: doc.id, content: content.html, meta: meta.meta });
+        }
+        totalCount += content.count + meta.count + titleCount;
+        changedDocs += 1;
+      }
+      if (changedDocs > 0) {
+        await reloadDocs();
+        markSyncing();
+        setRefreshTick((tick) => tick + 1);
+        setReplaceNotice(`已在 ${changedDocs} 篇文档中替换 ${totalCount} 处。`);
+      } else {
+        setReplaceNotice('没有可替换的内容。');
+      }
+    } catch {
+      setReplaceNotice('替换失败，请稍后重试。');
+    } finally {
+      setReplacing(false);
+    }
+  };
 
   return (
     <div className="flex min-h-0 flex-1 flex-col bg-canvas">
@@ -233,9 +286,52 @@ export function SearchPage() {
             className="input h-11 pl-9 text-[14px]"
             placeholder="搜索正文、标签、状态、摘要、自定义字段、人物、地点…"
             value={query}
-            onChange={(event) => setQuery(event.target.value)}
+            onChange={(event) => {
+              setQuery(event.target.value);
+              setReplaceNotice(null);
+            }}
           />
         </div>
+
+        {q && (
+          <div className="mt-2">
+            <div className="flex items-center gap-2">
+              <input
+                className="input h-9 flex-1 text-[13px]"
+                placeholder={`将「${q}」替换为…（留空即删除）`}
+                value={replacement}
+                disabled={replacing}
+                onChange={(event) => {
+                  setReplacement(event.target.value);
+                  setReplaceNotice(null);
+                }}
+                onKeyDown={(event) => {
+                  if (event.key === 'Enter') void handleReplaceAll();
+                }}
+              />
+              <button
+                type="button"
+                className="btn h-9 shrink-0 px-3 text-[12px]"
+                disabled={!canReplace}
+                onClick={() => void handleReplaceAll()}
+              >
+                <Replace size={13} />
+                {replacing ? '替换中…' : '全部替换'}
+              </button>
+            </div>
+            {replaceNotice ? (
+              <p className="mt-1.5 text-[11px] text-muted">{replaceNotice}</p>
+            ) : (
+              <p className="mt-1.5 text-[11px] text-faint">
+                {docHits.length > 0
+                  ? '仅替换当前作品的正文、标题与元数据中的匹配文字。'
+                  : q
+                    ? '正文中没有可替换的结果，可先调整关键词。'
+                    : ''}
+              </p>
+            )}
+          </div>
+        )}
 
         {!q ? (
           <EmptyState
