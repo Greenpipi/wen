@@ -307,7 +307,7 @@ export function EditorPane() {
         <div className="max-w-[320px]">
           <h2 className="font-serif text-[22px] text-ink">选择一个场景开始写作</h2>
           <p className="mt-2 text-[13px] leading-6 text-muted">
-            左侧目录里的章节与场景都已加密保存。也可以直接新建一个场景。
+            谁在什么地方，遇到了什么麻烦，想怎么解决。
           </p>
           <div className="mt-5 flex flex-col gap-1.5">
             {docs.filter((doc) => doc.type === 'scene').slice(0, 5).map((doc) => (
